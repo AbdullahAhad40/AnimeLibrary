@@ -1,0 +1,98 @@
+import 'package:drift/drift.dart';
+
+abstract final class WatchStatusValues {
+  static const String none = 'none';
+  static const String watching = 'watching';
+  static const String completed = 'completed';
+  static const String dropped = 'dropped';
+
+  static const List<String> all = [none, watching, completed, dropped];
+}
+
+@DataClassName('AnimeRecord')
+@TableIndex.sql('CREATE INDEX idx_anime_title ON anime (title COLLATE NOCASE)')
+@TableIndex.sql('CREATE INDEX idx_anime_favorite ON anime (is_favorite)')
+class AnimeTable extends Table {
+  @override
+  String get tableName => 'anime';
+
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get title => text()();
+  TextColumn get folderPath => text()();
+  TextColumn get thumbnailPath => text().nullable()();
+  TextColumn get description => text().nullable()();
+  IntColumn get episodeCurrent => integer().nullable()();
+  IntColumn get episodeTotal => integer().nullable()();
+
+  late final Column<String> watchStatus = text()
+      .check(watchStatus.isIn(WatchStatusValues.all))
+      .withDefault(const Constant(WatchStatusValues.none))();
+
+  BoolColumn get isFavorite => boolean().withDefault(const Constant(false))();
+  IntColumn get videoCount => integer().nullable()();
+  DateTimeColumn get lastScannedAt => dateTime().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+}
+
+@DataClassName('Category')
+class CategoryTable extends Table {
+  @override
+  String get tableName => 'category';
+
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get name =>
+      text().customConstraint('NOT NULL UNIQUE COLLATE NOCASE')();
+  IntColumn get sortOrder => integer().withDefault(const Constant(0))();
+}
+
+@DataClassName('AnimeCategoryLink')
+class AnimeCategoryTable extends Table {
+  @override
+  String get tableName => 'anime_category';
+
+  IntColumn get animeId =>
+      integer().references(AnimeTable, #id, onDelete: KeyAction.cascade)();
+  IntColumn get categoryId =>
+      integer().references(CategoryTable, #id, onDelete: KeyAction.cascade)();
+
+  @override
+  Set<Column> get primaryKey => {animeId, categoryId};
+}
+
+@DataClassName('HomeTab')
+class HomeTabTable extends Table {
+  @override
+  String get tableName => 'home_tab';
+
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get name =>
+      text().customConstraint('NOT NULL UNIQUE COLLATE NOCASE')();
+  IntColumn get sortOrder => integer().withDefault(const Constant(0))();
+}
+
+@DataClassName('AnimeHomeTabLink')
+class AnimeHomeTabTable extends Table {
+  @override
+  String get tableName => 'anime_home_tab';
+
+  IntColumn get animeId =>
+      integer().references(AnimeTable, #id, onDelete: KeyAction.cascade)();
+  IntColumn get homeTabId =>
+      integer().references(HomeTabTable, #id, onDelete: KeyAction.cascade)();
+
+  @override
+  Set<Column> get primaryKey => {animeId, homeTabId};
+}
+
+@DataClassName('SettingEntry')
+class SettingTable extends Table {
+  @override
+  String get tableName => 'setting';
+
+  TextColumn get key => text()();
+  TextColumn get value => text()();
+
+  @override
+  Set<Column> get primaryKey => {key};
+}

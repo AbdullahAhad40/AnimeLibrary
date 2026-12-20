@@ -2,8 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/theme_controller.dart';
+import '../../data/repositories/repository_exceptions.dart';
+import 'widgets/categories_section.dart';
+import 'widgets/storage_fallback_notice.dart';
 
-/// Placeholder Settings page containing the working theme selector.
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 
@@ -11,12 +13,14 @@ class SettingsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeModeControllerProvider);
     final textTheme = Theme.of(context).textTheme;
+    final colorScheme = Theme.of(context).colorScheme;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [
+          const StorageFallbackNotice(),
           Text('Appearance', style: textTheme.titleMedium),
           const SizedBox(height: 12),
           Card(
@@ -30,7 +34,7 @@ class SettingsPage extends ConsumerWidget {
                   Text(
                     'Choose how Anime Library looks on this device.',
                     style: textTheme.bodyMedium?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      color: colorScheme.onSurfaceVariant,
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -54,22 +58,44 @@ class SettingsPage extends ConsumerWidget {
                     ],
                     selected: {themeMode},
                     showSelectedIcon: false,
-                    onSelectionChanged: (selection) {
-                      ref
-                          .read(themeModeControllerProvider.notifier)
-                          .setThemeMode(selection.first);
+                    onSelectionChanged: (selection) async {
+                      final messenger = ScaffoldMessenger.of(context);
+                      try {
+                        await ref
+                            .read(themeModeControllerProvider.notifier)
+                            .setThemeMode(selection.first);
+                      } on RepositoryException catch (error) {
+                        messenger
+                          ..hideCurrentSnackBar()
+                          ..showSnackBar(
+                            SnackBar(content: Text(error.message)),
+                          );
+                      } catch (_) {
+                        messenger
+                          ..hideCurrentSnackBar()
+                          ..showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Could not save the theme selection. '
+                                'Please try again.',
+                              ),
+                            ),
+                          );
+                      }
                     },
                   ),
                 ],
               ),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 24),
+          const CategoriesSection(),
+          const SizedBox(height: 24),
           Text(
-            'More settings, including categories and backup, will arrive in '
-            'later phases.',
+            'Backup and restore, custom Home tabs, and AniList integration '
+            'will arrive in later phases.',
             style: textTheme.bodySmall?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
+              color: colorScheme.onSurfaceVariant,
             ),
           ),
         ],

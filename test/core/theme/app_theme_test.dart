@@ -1,11 +1,15 @@
+import 'package:anime_library/core/bootstrap/app_bootstrap.dart';
 import 'package:anime_library/core/theme/amoled.dart';
 import 'package:anime_library/core/theme/app_theme.dart';
 import 'package:anime_library/core/theme/app_theme_extensions.dart';
 import 'package:anime_library/core/theme/porcelain.dart';
 import 'package:anime_library/core/theme/theme_controller.dart';
+import 'package:anime_library/data/repositories/settings_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../helpers/test_database.dart';
 
 void main() {
   group('AMOLED dark theme', () {
@@ -90,20 +94,44 @@ void main() {
     expect(AppWarningColors.light.lerp(null, 0.5), AppWarningColors.light);
   });
 
-  test('theme mode controller defaults to system and updates', () {
-    final container = ProviderContainer();
+  test(
+    'theme mode controller defaults to system and persists updates',
+    () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      final container = ProviderContainer(
+        overrides: testDatabaseOverrides(database: db),
+      );
+      addTearDown(container.dispose);
+
+      await container.read(appBootstrapProvider.future);
+      expect(container.read(themeModeControllerProvider), ThemeMode.system);
+
+      await container
+          .read(themeModeControllerProvider.notifier)
+          .setThemeMode(ThemeMode.dark);
+      expect(container.read(themeModeControllerProvider), ThemeMode.dark);
+      expect(await SettingsRepository(db).getThemeMode(), ThemeMode.dark);
+
+      await container
+          .read(themeModeControllerProvider.notifier)
+          .setThemeMode(ThemeMode.light);
+      expect(container.read(themeModeControllerProvider), ThemeMode.light);
+      expect(await SettingsRepository(db).getThemeMode(), ThemeMode.light);
+    },
+  );
+
+  test('theme mode controller loads the persisted theme on startup', () async {
+    final db = createTestDatabase();
+    addTearDown(db.close);
+    await SettingsRepository(db).setThemeMode(ThemeMode.dark);
+
+    final container = ProviderContainer(
+      overrides: testDatabaseOverrides(database: db),
+    );
     addTearDown(container.dispose);
 
-    expect(container.read(themeModeControllerProvider), ThemeMode.system);
-
-    container
-        .read(themeModeControllerProvider.notifier)
-        .setThemeMode(ThemeMode.dark);
+    await container.read(appBootstrapProvider.future);
     expect(container.read(themeModeControllerProvider), ThemeMode.dark);
-
-    container
-        .read(themeModeControllerProvider.notifier)
-        .setThemeMode(ThemeMode.light);
-    expect(container.read(themeModeControllerProvider), ThemeMode.light);
   });
 }

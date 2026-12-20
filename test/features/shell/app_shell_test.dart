@@ -1,16 +1,15 @@
-import 'package:anime_library/app.dart';
 import 'package:anime_library/core/theme/amoled.dart';
 import 'package:anime_library/core/theme/porcelain.dart';
 import 'package:anime_library/features/home/home_page.dart';
 import 'package:anime_library/features/library/library_page.dart';
 import 'package:anime_library/features/settings/settings_page.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../helpers/pump_test_app.dart';
+
 Future<void> pumpApp(WidgetTester tester) async {
-  await tester.pumpWidget(const ProviderScope(child: AnimeLibraryApp()));
-  await tester.pumpAndSettle();
+  await pumpTestApp(tester);
 }
 
 Finder railLabel(String label) {

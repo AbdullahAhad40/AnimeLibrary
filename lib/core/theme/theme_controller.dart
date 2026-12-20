@@ -1,16 +1,26 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Holds the selected [ThemeMode] for the current session.
-///
-/// Phase 1 keeps the selection in memory; persistence will move to the
-/// settings table when the database layer is introduced in Phase 2.
+import '../../data/repositories/settings_repository.dart';
+import '../bootstrap/app_bootstrap.dart';
+
+/// Holds the selected [ThemeMode] and persists changes in the settings table.
 class ThemeModeController extends Notifier<ThemeMode> {
   @override
-  ThemeMode build() => ThemeMode.system;
+  ThemeMode build() {
+    final bootstrap = ref.watch(appBootstrapProvider);
+    return bootstrap.value?.initialThemeMode ?? ThemeMode.system;
+  }
 
-  void setThemeMode(ThemeMode mode) {
+  Future<void> setThemeMode(ThemeMode mode) async {
+    final previousMode = state;
     state = mode;
+    try {
+      await ref.read(settingsRepositoryProvider).setThemeMode(mode);
+    } catch (_) {
+      state = previousMode;
+      rethrow;
+    }
   }
 }
 
