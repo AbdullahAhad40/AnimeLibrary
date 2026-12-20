@@ -1,0 +1,84 @@
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// Application shell with a collapsible [NavigationRail] and the active branch.
+class AppShell extends StatefulWidget {
+  const AppShell({super.key, required this.navigationShell});
+
+  final StatefulNavigationShell navigationShell;
+
+  @override
+  State<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<AppShell> {
+  bool _isExtended = false;
+
+  void _toggleExtended() {
+    setState(() {
+      _isExtended = !_isExtended;
+    });
+  }
+
+  void _onDestinationSelected(int index) {
+    widget.navigationShell.goBranch(
+      index,
+      initialLocation: index == widget.navigationShell.currentIndex,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Scaffold(
+      body: Row(
+        children: [
+          NavigationRail(
+            extended: _isExtended,
+            minExtendedWidth: 210,
+            backgroundColor: colorScheme.surfaceContainerLow,
+            selectedIndex: widget.navigationShell.currentIndex,
+            onDestinationSelected: _onDestinationSelected,
+            labelType: _isExtended
+                ? NavigationRailLabelType.none
+                : NavigationRailLabelType.all,
+            leading: Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: IconButton(
+                tooltip: _isExtended
+                    ? 'Collapse navigation'
+                    : 'Expand navigation',
+                icon: Icon(
+                  _isExtended
+                      ? Icons.chevron_left_rounded
+                      : Icons.chevron_right_rounded,
+                ),
+                onPressed: _toggleExtended,
+              ),
+            ),
+            destinations: const [
+              NavigationRailDestination(
+                icon: Icon(Icons.home_outlined),
+                selectedIcon: Icon(Icons.home_rounded),
+                label: Text('Home'),
+              ),
+              NavigationRailDestination(
+                icon: Icon(Icons.video_library_outlined),
+                selectedIcon: Icon(Icons.video_library_rounded),
+                label: Text('Anime'),
+              ),
+              NavigationRailDestination(
+                icon: Icon(Icons.settings_outlined),
+                selectedIcon: Icon(Icons.settings_rounded),
+                label: Text('Settings'),
+              ),
+            ],
+          ),
+          const VerticalDivider(),
+          Expanded(child: widget.navigationShell),
+        ],
+      ),
+    );
+  }
+}
