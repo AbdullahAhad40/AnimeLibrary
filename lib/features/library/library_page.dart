@@ -3,29 +3,105 @@ import 'package:flutter_riverpod/misc.dart' show ProviderException;
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/models/library_sort.dart';
 import '../../core/router/app_router.dart';
-import '../../data/db/database.dart' show AnimeRecord;
-import '../../data/db/tables.dart';
+import '../../core/storage/storage_paths.dart';
+import '../../core/storage/storage_paths_provider.dart';
+import '../../data/db/database.dart' show AnimeRecord, Category;
 import '../../data/repositories/anime_repository.dart';
 import '../../data/repositories/repository_exceptions.dart';
 import '../../data/services/anime_management_service.dart';
+import '../../data/services/folder_status_service.dart';
+import '../../shared/widgets/anime_poster_card.dart';
 import '../../shared/widgets/empty_state.dart';
+import 'library_providers.dart';
+import 'library_query.dart';
+import 'widgets/library_filter_dialog.dart';
+import 'widgets/library_loading_grid.dart';
+import 'widgets/library_toolbar.dart';
 
-/// Reactive list used by the Phase 3 Anime management page.
-final animeListProvider = StreamProvider<List<AnimeRecord>>((ref) {
-  return ref.watch(animeRepositoryProvider).watchAllAnime();
-});
-
-/// Minimal Phase 3 management list for registered anime records.
-///
-/// This is intentionally a simple list with Add, Edit, and Delete actions; the
-/// poster grid, search, filters, and sorting arrive in Phase 4.
-class LibraryPage extends ConsumerWidget {
+/// Poster-based anime library with search, filters, sorting, and folder status.
+class LibraryPage extends ConsumerStatefulWidget {
   const LibraryPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final anime = ref.watch(animeListProvider);
+  ConsumerState<LibraryPage> createState() => _LibraryPageState();
+}
+
+class _LibraryPageState extends ConsumerState<LibraryPage> {
+  late final TextEditingController _searchController;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchController = TextEditingController(
+      text: ref.read(libraryFilterControllerProvider).query,
+    );
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final entriesAsync = ref.watch(libraryEntriesProvider);
+    final categoriesAsync = ref.watch(libraryCategoriesProvider);
+    final filters = ref.watch(libraryFilterControllerProvider);
+    final sort = ref.watch(librarySortControllerProvider);
+    final folderState = ref.watch(folderAvailabilityProvider);
+    final storagePaths = ref.watch(storagePathsProvider);
+    final entries = entriesAsync.value;
+
+    final Widget body;
+    if (entries == null && entriesAsync.hasError) {
+      // Errors take precedence over a retrying loading state so the page does
+      // not flash back to the skeleton after a failure.
+      body = _LoadError(
+        message: _messageForError(entriesAsync.error!),
+        onRetry: () => ref.invalidate(libraryEntriesProvider),
+      );
+    } else if (entries == null && entriesAsync.isLoading) {
+      body = _buildLoadingBody();
+    } else {
+      final items = entries ?? const <AnimeLibraryEntry>[];
+      if (items.isEmpty) {
+        body = _EmptyLibrary(onAdd: () => _openAdd(context));
+      } else {
+        final categories = categoriesAsync.value ?? const <Category>[];
+        final view = buildLibraryView(
+          entries: items,
+          filters: filters,
+          sort: sort,
+          folderAvailability: folderState.byPath,
+          existingCategoryIds: categories
+              .map((category) => category.id)
+              .toSet(),
+        );
+        body = Column(
+          children: [
+            LibraryToolbar(
+              searchController: _searchController,
+              visibleCount: view.visible.length,
+              totalCount: view.total,
+              enabled: true,
+              onOpenFilters: _openFilters,
+              onSortSelected: _selectSort,
+            ),
+            Expanded(
+              child: view.visible.isEmpty
+                  ? _NoResults(
+                      hasQuery: filters.hasQuery,
+                      onClear: _clearSearchAndFilters,
+                    )
+                  : _buildGrid(view.visible, storagePaths, folderState),
+            ),
+          ],
+        );
+      }
+    }
 
     return Scaffold(
       appBar: AppBar(title: const Text('Anime')),
@@ -35,92 +111,95 @@ class LibraryPage extends ConsumerWidget {
         icon: const Icon(Icons.add),
         label: const Text('Add anime'),
       ),
-      body: anime.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, stackTrace) => _LoadError(
-          message: _messageForError(error),
-          onRetry: () => ref.invalidate(animeListProvider),
-        ),
-        data: (items) {
-          if (items.isEmpty) {
-            return EmptyState(
-              icon: Icons.video_library_outlined,
-              title: 'Your library is empty',
-              message: 'Add an anime folder to start building your library.',
-              action: FilledButton.icon(
-                key: const Key('empty-add-anime-button'),
-                onPressed: () => _openAdd(context),
-                icon: const Icon(Icons.add),
-                label: const Text('Add anime'),
-              ),
-            );
-          }
-
-          return ListView.separated(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-            itemCount: items.length,
-            separatorBuilder: (context, index) => const SizedBox(height: 8),
-            itemBuilder: (context, index) {
-              final item = items[index];
-              return Card(
-                key: ValueKey('anime-row-${item.id}'),
-                clipBehavior: Clip.antiAlias,
-                child: ListTile(
-                  onTap: () => _openEdit(context, item.id),
-                  leading: const Icon(Icons.movie_outlined),
-                  title: Text(
-                    item.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        item.folderPath,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(watchStatusLabel(item.watchStatus)),
-                    ],
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (item.isFavorite)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 4),
-                          child: Tooltip(
-                            message: 'Favourite',
-                            child: Icon(
-                              Icons.star_rounded,
-                              key: ValueKey('favourite-indicator-${item.id}'),
-                              color: Theme.of(context).colorScheme.primary,
-                            ),
-                          ),
-                        ),
-                      IconButton(
-                        key: ValueKey('edit-anime-${item.id}'),
-                        tooltip: 'Edit ${item.title}',
-                        icon: const Icon(Icons.edit_outlined),
-                        onPressed: () => _openEdit(context, item.id),
-                      ),
-                      IconButton(
-                        key: ValueKey('delete-anime-${item.id}'),
-                        tooltip: 'Delete ${item.title}',
-                        icon: const Icon(Icons.delete_outline),
-                        onPressed: () => _confirmDelete(context, ref, item),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          );
-        },
-      ),
+      body: body,
     );
+  }
+
+  Widget _buildLoadingBody() {
+    return Column(
+      children: [
+        LibraryToolbar(
+          searchController: _searchController,
+          visibleCount: 0,
+          totalCount: 0,
+          enabled: false,
+          onOpenFilters: () {},
+          onSortSelected: (_) async {},
+        ),
+        const Expanded(child: LibraryLoadingGrid()),
+      ],
+    );
+  }
+
+  Widget _buildGrid(
+    List<AnimeLibraryEntry> entries,
+    StoragePaths storagePaths,
+    FolderAvailabilityState folderState,
+  ) {
+    return GridView.builder(
+      key: const Key('library-grid'),
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 96),
+      gridDelegate: libraryGridDelegate,
+      itemCount: entries.length,
+      itemBuilder: (context, index) {
+        final anime = entries[index].anime;
+        return AnimePosterCard(
+          key: ValueKey('anime-card-${anime.id}'),
+          anime: anime,
+          posterPath: _posterPathFor(anime, storagePaths),
+          folderAvailability: _folderStatusFor(anime, folderState),
+          onOpen: () => _openEdit(context, anime.id),
+          onEdit: () => _openEdit(context, anime.id),
+          onDelete: () => _confirmDelete(context, anime),
+        );
+      },
+    );
+  }
+
+  String? _posterPathFor(AnimeRecord anime, StoragePaths storagePaths) {
+    final stored = anime.thumbnailPath;
+    if (stored == null) {
+      return null;
+    }
+    try {
+      return storagePaths.thumbnailFilePath(stored);
+    } catch (_) {
+      // A malformed legacy path falls back to the tonal placeholder.
+      return null;
+    }
+  }
+
+  FolderAvailability? _folderStatusFor(
+    AnimeRecord anime,
+    FolderAvailabilityState folderState,
+  ) {
+    return folderState.byPath[normalizeFolderStatusPath(anime.folderPath)];
+  }
+
+  void _openFilters() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => const LibraryFilterDialog(),
+    );
+  }
+
+  void _clearSearchAndFilters() {
+    _searchController.clear();
+    ref.read(libraryFilterControllerProvider.notifier).clearAll();
+  }
+
+  Future<void> _selectSort(LibrarySortOption option) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(librarySortControllerProvider.notifier).setSort(option);
+    } on RepositoryException catch (error) {
+      _showMessengerMessage(messenger, error.message);
+    } catch (_) {
+      _showMessengerMessage(
+        messenger,
+        'Could not save the sort preference. Please try again.',
+      );
+    }
   }
 
   Future<void> _openAdd(BuildContext context) async {
@@ -137,11 +216,7 @@ class LibraryPage extends ConsumerWidget {
     }
   }
 
-  Future<void> _confirmDelete(
-    BuildContext context,
-    WidgetRef ref,
-    AnimeRecord anime,
-  ) async {
+  Future<void> _confirmDelete(BuildContext context, AnimeRecord anime) async {
     final messenger = ScaffoldMessenger.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
@@ -208,13 +283,51 @@ class LibraryPage extends ConsumerWidget {
   }
 }
 
-String watchStatusLabel(String status) {
-  return switch (status) {
-    WatchStatusValues.watching => 'Watching',
-    WatchStatusValues.completed => 'Completed',
-    WatchStatusValues.dropped => 'Dropped',
-    _ => 'None',
-  };
+class _EmptyLibrary extends StatelessWidget {
+  const _EmptyLibrary({required this.onAdd});
+
+  final VoidCallback onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    return EmptyState(
+      icon: Icons.video_library_outlined,
+      title: 'Your library is empty',
+      message: 'Add an anime folder to start building your library.',
+      action: FilledButton.icon(
+        key: const Key('empty-add-anime-button'),
+        onPressed: onAdd,
+        icon: const Icon(Icons.add),
+        label: const Text('Add anime'),
+      ),
+    );
+  }
+}
+
+class _NoResults extends StatelessWidget {
+  const _NoResults({required this.hasQuery, required this.onClear});
+
+  final bool hasQuery;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    return EmptyState(
+      icon: Icons.search_off_rounded,
+      title: hasQuery
+          ? 'No anime match your search'
+          : 'No anime match these filters',
+      message: hasQuery
+          ? 'Try a different title or clear your filters.'
+          : 'Adjust or clear the filters to see more of your library.',
+      action: FilledButton.icon(
+        key: const Key('clear-search-and-filters-button'),
+        onPressed: onClear,
+        icon: const Icon(Icons.filter_alt_off_rounded),
+        label: const Text('Clear search and filters'),
+      ),
+    );
+  }
 }
 
 class _LoadError extends StatelessWidget {

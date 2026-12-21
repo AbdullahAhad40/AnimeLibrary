@@ -1,8 +1,28 @@
+import 'package:anime_library/features/home/home_page.dart';
+import 'package:anime_library/features/settings/settings_page.dart';
 import 'package:anime_library/shared/widgets/app_brand_mark.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/pump_test_app.dart';
+
+Finder railLabel(String label) {
+  return find.descendant(
+    of: find.byType(NavigationRail),
+    matching: find.text(label),
+  );
+}
+
+Future<void> openSettings(WidgetTester tester) async {
+  await tester.tap(railLabel('Settings'));
+  await tester.pumpAndSettle();
+}
+
+Image settingsLogo(WidgetTester tester) {
+  return tester.widget<Image>(
+    find.descendant(of: find.byType(AppFullLogo), matching: find.byType(Image)),
+  );
+}
 
 void main() {
   testWidgets('AppBrandMark shows only the compact icon when collapsed', (
@@ -48,26 +68,67 @@ void main() {
     expect(image.semanticLabel, 'Anime Library');
   });
 
-  testWidgets(
-    'shell sidebar uses the compact brand mark that extends with the rail',
-    (tester) async {
-      await pumpTestApp(tester);
+  testWidgets('moves the full logo from Home to Settings at width 280', (
+    tester,
+  ) async {
+    await pumpTestApp(tester);
 
-      expect(find.byType(AppFullLogo), findsOneWidget);
-      expect(find.byType(AppBrandMark), findsOneWidget);
-      final railBrandText = find.descendant(
-        of: find.byType(NavigationRail),
-        matching: find.text('Anime Library'),
-      );
-      expect(railBrandText, findsNothing);
+    expect(find.byType(HomePage), findsOneWidget);
+    expect(find.byType(AppFullLogo), findsNothing);
+    expect(find.byType(AppBrandMark), findsOneWidget);
 
-      await tester.tap(find.byTooltip('Expand navigation'));
-      await tester.pumpAndSettle();
-      expect(railBrandText, findsOneWidget);
+    final railBrandText = find.descendant(
+      of: find.byType(NavigationRail),
+      matching: find.text('Anime Library'),
+    );
+    expect(railBrandText, findsNothing);
 
-      await tester.tap(find.byTooltip('Collapse navigation'));
-      await tester.pumpAndSettle();
-      expect(railBrandText, findsNothing);
-    },
-  );
+    await openSettings(tester);
+    expect(find.byType(SettingsPage), findsOneWidget);
+    expect(find.byType(AppFullLogo), findsOneWidget);
+
+    final logo = settingsLogo(tester);
+    expect((logo.image as AssetImage).assetName, AppBrandMark.logoAsset);
+    expect(logo.width, 280);
+
+    await tester.tap(find.byTooltip('Expand navigation'));
+    await tester.pumpAndSettle();
+    expect(railBrandText, findsOneWidget);
+    expect(find.byType(AppFullLogo), findsOneWidget);
+    expect(settingsLogo(tester).width, 280);
+
+    await tester.tap(find.byTooltip('Collapse navigation'));
+    await tester.pumpAndSettle();
+    expect(railBrandText, findsNothing);
+    expect(settingsLogo(tester).width, 280);
+  });
+
+  testWidgets('Settings keeps the full logo in both themes', (tester) async {
+    await pumpTestApp(tester);
+    await openSettings(tester);
+
+    expect(
+      Theme.of(tester.element(find.byType(SettingsPage))).brightness,
+      Brightness.light,
+    );
+    expect(find.byType(AppFullLogo), findsOneWidget);
+    expect(settingsLogo(tester).width, 280);
+
+    await tester.tap(find.text('Dark'));
+    await tester.pumpAndSettle();
+    expect(
+      Theme.of(tester.element(find.byType(SettingsPage))).brightness,
+      Brightness.dark,
+    );
+    expect(find.byType(AppFullLogo), findsOneWidget);
+    expect(settingsLogo(tester).width, 280);
+
+    await tester.tap(find.text('Light'));
+    await tester.pumpAndSettle();
+    expect(
+      Theme.of(tester.element(find.byType(SettingsPage))).brightness,
+      Brightness.light,
+    );
+    expect(find.byType(AppFullLogo), findsOneWidget);
+  });
 }

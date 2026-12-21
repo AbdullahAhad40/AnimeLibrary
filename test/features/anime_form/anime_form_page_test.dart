@@ -76,7 +76,8 @@ Future<void> openAddForm(WidgetTester tester) async {
 
 Future<void> openEditForm(WidgetTester tester, int animeId) async {
   await openAnimeTab(tester);
-  await tapFinder(tester, find.byKey(ValueKey('edit-anime-$animeId')));
+  await tapFinder(tester, find.byKey(ValueKey('anime-menu-$animeId')));
+  await tapFinder(tester, find.byKey(ValueKey('anime-menu-edit-$animeId')));
   expect(find.byType(AnimeFormPage), findsOneWidget);
   expect(find.text('Edit anime'), findsOneWidget);
 }

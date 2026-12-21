@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/theme_controller.dart';
 import '../../data/repositories/repository_exceptions.dart';
+import '../../shared/widgets/app_brand_mark.dart';
 import 'widgets/categories_section.dart';
 import 'widgets/storage_fallback_notice.dart';
 
@@ -20,6 +21,8 @@ class SettingsPage extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [
+          const Center(child: AppFullLogo(width: 280)),
+          const SizedBox(height: 24),
           const StorageFallbackNotice(),
           Text('Appearance', style: textTheme.titleMedium),
           const SizedBox(height: 12),

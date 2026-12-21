@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
@@ -7,6 +9,15 @@ import '../db/database.dart';
 import '../db/database_provider.dart';
 import '../db/tables.dart';
 import 'repository_exceptions.dart';
+
+/// One anime record together with the IDs of its linked categories.
+class AnimeLibraryEntry {
+  AnimeLibraryEntry({required this.anime, required Set<int> categoryIds})
+    : categoryIds = Set<int>.unmodifiable(categoryIds);
+
+  final AnimeRecord anime;
+  final Set<int> categoryIds;
+}
 
 class AnimeRepository {
   AnimeRepository(this._db);
@@ -70,16 +81,67 @@ class AnimeRepository {
     });
   }
 
-  Stream<List<AnimeRecord>> watchAllAnime() async* {
+  Stream<List<AnimeRecord>> watchAllAnime() {
     final query = _db.select(_db.animeTable)
       ..orderBy([(table) => OrderingTerm.asc(table.id)]);
-    try {
-      yield* query.watch();
-    } on RepositoryException {
-      rethrow;
-    } catch (error) {
-      throw PersistenceException('Could not load anime records.', cause: error);
+    return _guardStream(query.watch());
+  }
+
+  /// Streams anime records with their category IDs in a single joined query.
+  Stream<List<AnimeLibraryEntry>> watchLibraryEntries() {
+    final query =
+        _db.select(_db.animeTable).join([
+          leftOuterJoin(
+            _db.animeCategoryTable,
+            _db.animeCategoryTable.animeId.equalsExp(_db.animeTable.id),
+          ),
+        ])..orderBy([
+          OrderingTerm.asc(_db.animeTable.id),
+          OrderingTerm.asc(_db.animeCategoryTable.categoryId),
+        ]);
+
+    return _guardStream(query.watch().map(_groupLibraryRows));
+  }
+
+  /// Converts unexpected stream errors into [PersistenceException].
+  Stream<T> _guardStream<T>(Stream<T> source) {
+    return source.transform(
+      StreamTransformer<T, T>.fromHandlers(
+        handleError: (error, stackTrace, sink) {
+          if (error is RepositoryException) {
+            sink.addError(error, stackTrace);
+          } else {
+            sink.addError(
+              PersistenceException(
+                'Could not load anime records.',
+                cause: error,
+              ),
+              stackTrace,
+            );
+          }
+        },
+      ),
+    );
+  }
+
+  List<AnimeLibraryEntry> _groupLibraryRows(List<TypedResult> rows) {
+    final grouped = <int, AnimeLibraryEntry>{};
+    for (final row in rows) {
+      final anime = row.readTable(_db.animeTable);
+      final categoryId = row
+          .readTableOrNull(_db.animeCategoryTable)
+          ?.categoryId;
+      final existing = grouped[anime.id];
+      final categoryIds = <int>{...?existing?.categoryIds};
+      if (categoryId != null) {
+        categoryIds.add(categoryId);
+      }
+      grouped[anime.id] = AnimeLibraryEntry(
+        anime: anime,
+        categoryIds: categoryIds,
+      );
     }
+    return grouped.values.toList(growable: false);
   }
 
   /// Finds an existing anime whose normalized folder path matches

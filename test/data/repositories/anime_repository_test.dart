@@ -12,6 +12,16 @@ import 'package:path/path.dart' as p;
 
 import '../../helpers/test_database.dart';
 
+Future<void> waitUntil(bool Function() condition) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 5));
+  while (!condition()) {
+    if (DateTime.now().isAfter(deadline)) {
+      fail('Timed out waiting for the stream to emit.');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+}
+
 void main() {
   late AppDatabase db;
   late AnimeRepository repository;
@@ -345,6 +355,51 @@ void main() {
     await expectLater(
       repository.getCategoriesForAnime(9999),
       throwsA(isA<AnimeNotFoundException>()),
+    );
+  });
+
+  test('streams library entries with category IDs and live updates', () async {
+    final action = await categoryRepository.createCategory('Action');
+    final drama = await categoryRepository.createCategory('Drama');
+    final first = await repository.insertAnime(
+      title: 'First',
+      folderPath: animeFolder('stream-first'),
+    );
+    final second = await repository.insertAnime(
+      title: 'Second',
+      folderPath: animeFolder('stream-second'),
+    );
+    await repository.setCategoriesForAnime(first.id, [drama.id, action.id]);
+
+    final events = <List<AnimeLibraryEntry>>[];
+    final subscription = repository.watchLibraryEntries().listen(events.add);
+    addTearDown(subscription.cancel);
+
+    await waitUntil(() => events.isNotEmpty);
+    var latest = events.last;
+    expect(latest.map((item) => item.anime.id), [first.id, second.id]);
+    expect(latest.first.categoryIds, {action.id, drama.id});
+    expect(latest.last.categoryIds, isEmpty);
+
+    await repository.setCategoriesForAnime(second.id, [action.id]);
+    await waitUntil(() => events.last.last.categoryIds.contains(action.id));
+    latest = events.last;
+    expect(latest.last.categoryIds, {action.id});
+    expect(latest.first.categoryIds, {action.id, drama.id});
+
+    await repository.deleteAnime(first.id);
+    await waitUntil(() => events.last.length == 1);
+    latest = events.last;
+    expect(latest.map((item) => item.anime.id), [second.id]);
+  });
+
+  test('wraps library stream failures in PersistenceException', () async {
+    await db.customStatement('DROP TABLE anime_category');
+    await db.customStatement('DROP TABLE anime');
+
+    await expectLater(
+      repository.watchLibraryEntries().first,
+      throwsA(isA<PersistenceException>()),
     );
   });
 }

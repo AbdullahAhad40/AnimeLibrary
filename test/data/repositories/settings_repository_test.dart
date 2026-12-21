@@ -1,3 +1,4 @@
+import 'package:anime_library/core/models/library_sort.dart';
 import 'package:anime_library/data/db/database.dart';
 import 'package:anime_library/data/repositories/settings_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -71,5 +72,58 @@ void main() {
       await repository.getString(SettingKeys.storageFallbackNoticeDismissed),
       '1',
     );
+  });
+
+  test('round-trips every library sort option', () async {
+    expect(await repository.getLibrarySort(), LibrarySortOption.titleAsc);
+
+    for (final option in LibrarySortOption.values) {
+      await repository.setLibrarySort(option);
+      expect(await repository.getLibrarySort(), option);
+      final serialized = SettingsRepository.serializeLibrarySort(option);
+      expect(
+        await repository.getString(SettingKeys.librarySort),
+        serialized.sort,
+      );
+      expect(
+        await repository.getString(SettingKeys.librarySortDesc),
+        serialized.desc,
+      );
+    }
+  });
+
+  test('parses missing, partial, and invalid sort values safely', () async {
+    expect(
+      SettingsRepository.parseLibrarySort(null, null),
+      LibrarySortOption.titleAsc,
+    );
+    expect(
+      SettingsRepository.parseLibrarySort('unknown', '1'),
+      LibrarySortOption.titleAsc,
+    );
+    expect(
+      SettingsRepository.parseLibrarySort('title', null),
+      LibrarySortOption.titleAsc,
+    );
+    expect(
+      SettingsRepository.parseLibrarySort('title', '0'),
+      LibrarySortOption.titleAsc,
+    );
+    expect(
+      SettingsRepository.parseLibrarySort('title', '1'),
+      LibrarySortOption.titleDesc,
+    );
+    expect(
+      SettingsRepository.parseLibrarySort('recently_added', '1'),
+      LibrarySortOption.recentlyAdded,
+    );
+
+    await repository.setString(SettingKeys.librarySort, 'unexpected');
+    await repository.setString(SettingKeys.librarySortDesc, '1');
+    expect(await repository.getLibrarySort(), LibrarySortOption.titleAsc);
+
+    await repository.setString(SettingKeys.librarySort, 'title');
+    await repository.removeString(SettingKeys.librarySortDesc);
+    expect(await repository.getLibrarySort(), LibrarySortOption.titleAsc);
   });
 }
