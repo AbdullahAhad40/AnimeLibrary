@@ -1,6 +1,8 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/widgets/app_brand_mark.dart';
+
 /// Application shell with a collapsible [NavigationRail] and the active branch.
 class AppShell extends StatefulWidget {
   const AppShell({super.key, required this.navigationShell});
@@ -45,16 +47,28 @@ class _AppShellState extends State<AppShell> {
                 : NavigationRailLabelType.all,
             leading: Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: IconButton(
-                tooltip: _isExtended
-                    ? 'Collapse navigation'
-                    : 'Expand navigation',
-                icon: Icon(
-                  _isExtended
-                      ? Icons.chevron_left_rounded
-                      : Icons.chevron_right_rounded,
-                ),
-                onPressed: _toggleExtended,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_isExtended)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 8),
+                      child: AppBrandMark(extended: true),
+                    )
+                  else
+                    const AppBrandMark(),
+                  IconButton(
+                    tooltip: _isExtended
+                        ? 'Collapse navigation'
+                        : 'Expand navigation',
+                    icon: Icon(
+                      _isExtended
+                          ? Icons.chevron_left_rounded
+                          : Icons.chevron_right_rounded,
+                    ),
+                    onPressed: _toggleExtended,
+                  ),
+                ],
               ),
             ),
             destinations: const [

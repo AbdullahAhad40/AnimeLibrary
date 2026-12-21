@@ -70,6 +70,185 @@ class AnimeRepository {
     });
   }
 
+  Stream<List<AnimeRecord>> watchAllAnime() async* {
+    final query = _db.select(_db.animeTable)
+      ..orderBy([(table) => OrderingTerm.asc(table.id)]);
+    try {
+      yield* query.watch();
+    } on RepositoryException {
+      rethrow;
+    } catch (error) {
+      throw PersistenceException('Could not load anime records.', cause: error);
+    }
+  }
+
+  /// Finds an existing anime whose normalized folder path matches
+  /// [folderPath] case-insensitively.
+  Future<AnimeRecord?> findAnimeByFolderPath(
+    String folderPath, {
+    int? excludingAnimeId,
+  }) {
+    final trimmed = folderPath.trim();
+    if (trimmed.isEmpty || !p.isAbsolute(trimmed)) {
+      return Future.value(null);
+    }
+    final normalizedLower = p.normalize(trimmed).toLowerCase();
+    return _guard('Could not check for duplicate anime folders.', () {
+      final query = _db.select(_db.animeTable)
+        ..where((table) {
+          var predicate = table.folderPath.lower().equals(normalizedLower);
+          if (excludingAnimeId != null) {
+            predicate = predicate & table.id.isNotValue(excludingAnimeId);
+          }
+          return predicate;
+        });
+      return query.getSingleOrNull();
+    });
+  }
+
+  /// Inserts an anime row, copies an optional poster through [posterWriter],
+  /// and replaces its category links in one transaction.
+  ///
+  /// Scanner fields remain `NULL` because video scanning is deferred.
+  Future<AnimeRecord> createAnimeWithCategories({
+    required String title,
+    required String folderPath,
+    String? description,
+    int? episodeCurrent,
+    int? episodeTotal,
+    String watchStatus = WatchStatusValues.none,
+    bool isFavorite = false,
+    Iterable<int> categoryIds = const <int>[],
+    Future<String> Function(int animeId)? posterWriter,
+  }) async {
+    final normalizedTitle = _validateTitle(title);
+    final normalizedFolderPath = _validateFolderPath(folderPath);
+    _validateWatchStatus(watchStatus);
+    _validateEpisodeCount(episodeCurrent, 'Current episode');
+    _validateEpisodeCount(episodeTotal, 'Total episodes');
+    final uniqueCategoryIds = categoryIds.toSet().toList()..sort();
+
+    return _guard('Could not save the anime record.', () {
+      return _db.transaction(() async {
+        await _validateCategoriesExist(uniqueCategoryIds);
+        final now = DateTime.now().toUtc();
+        final id = await _db
+            .into(_db.animeTable)
+            .insert(
+              AnimeTableCompanion.insert(
+                title: normalizedTitle,
+                folderPath: normalizedFolderPath,
+                thumbnailPath: const Value(null),
+                description: Value(description),
+                episodeCurrent: Value(episodeCurrent),
+                episodeTotal: Value(episodeTotal),
+                watchStatus: Value(watchStatus),
+                isFavorite: Value(isFavorite),
+                videoCount: const Value(null),
+                lastScannedAt: const Value(null),
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
+
+        if (posterWriter != null) {
+          final stored = await posterWriter(id);
+          final normalizedPoster = _validateThumbnailPath(stored);
+          if (normalizedPoster == null) {
+            throw const ValidationException('Poster path cannot be empty.');
+          }
+          await (_db.update(
+            _db.animeTable,
+          )..where((table) => table.id.equals(id))).write(
+            AnimeTableCompanion(thumbnailPath: Value(normalizedPoster)),
+          );
+        }
+
+        await _replaceCategoryLinks(id, uniqueCategoryIds);
+        final saved = await _findById(id);
+        if (saved == null) {
+          throw const PersistenceException('Could not save the anime record.');
+        }
+        return saved;
+      });
+    });
+  }
+
+  /// Updates an anime row, optionally writes/removes its poster through
+  /// [posterWriter]/[removePoster], and replaces its category links in one
+  /// transaction while preserving scanner fields and `created_at`.
+  Future<AnimeRecord> updateAnimeWithCategories({
+    required int animeId,
+    required String title,
+    required String folderPath,
+    String? description,
+    int? episodeCurrent,
+    int? episodeTotal,
+    String watchStatus = WatchStatusValues.none,
+    bool isFavorite = false,
+    Iterable<int> categoryIds = const <int>[],
+    Future<String> Function(int animeId)? posterWriter,
+    bool removePoster = false,
+  }) async {
+    if (posterWriter != null && removePoster) {
+      throw const ValidationException(
+        'Cannot replace and remove the poster at the same time.',
+      );
+    }
+    final normalizedTitle = _validateTitle(title);
+    final normalizedFolderPath = _validateFolderPath(folderPath);
+    _validateWatchStatus(watchStatus);
+    _validateEpisodeCount(episodeCurrent, 'Current episode');
+    _validateEpisodeCount(episodeTotal, 'Total episodes');
+    final uniqueCategoryIds = categoryIds.toSet().toList()..sort();
+
+    return _guard('Could not update the anime record.', () {
+      return _db.transaction(() async {
+        final existing = await _findById(animeId);
+        if (existing == null) {
+          throw AnimeNotFoundException(animeId);
+        }
+        await _validateCategoriesExist(uniqueCategoryIds);
+
+        var thumbnailPath = const Value<String?>.absent();
+        if (removePoster) {
+          thumbnailPath = const Value<String?>(null);
+        } else if (posterWriter != null) {
+          final stored = await posterWriter(animeId);
+          final normalizedPoster = _validateThumbnailPath(stored);
+          if (normalizedPoster == null) {
+            throw const ValidationException('Poster path cannot be empty.');
+          }
+          thumbnailPath = Value<String?>(normalizedPoster);
+        }
+
+        final companion = AnimeTableCompanion(
+          title: Value(normalizedTitle),
+          folderPath: Value(normalizedFolderPath),
+          description: Value(description),
+          episodeCurrent: Value(episodeCurrent),
+          episodeTotal: Value(episodeTotal),
+          watchStatus: Value(watchStatus),
+          isFavorite: Value(isFavorite),
+          thumbnailPath: thumbnailPath,
+          updatedAt: Value(DateTime.now().toUtc()),
+        );
+        final updated = await (_db.update(
+          _db.animeTable,
+        )..where((table) => table.id.equals(animeId))).write(companion);
+        if (updated == 0) {
+          throw AnimeNotFoundException(animeId);
+        }
+        await _replaceCategoryLinks(animeId, uniqueCategoryIds);
+        final saved = await _findById(animeId);
+        if (saved == null) {
+          throw AnimeNotFoundException(animeId);
+        }
+        return saved;
+      });
+    });
+  }
+
   Future<AnimeRecord> updateAnime(AnimeRecord anime) async {
     final normalizedTitle = _validateTitle(anime.title);
     final normalizedFolderPath = _validateFolderPath(anime.folderPath);
@@ -130,36 +309,8 @@ class AnimeRepository {
           throw AnimeNotFoundException(animeId);
         }
 
-        if (uniqueIds.isNotEmpty) {
-          final existingCategories = await (_db.select(
-            _db.categoryTable,
-          )..where((table) => table.id.isIn(uniqueIds))).get();
-          if (existingCategories.length != uniqueIds.length) {
-            final existingIds = existingCategories
-                .map((category) => category.id)
-                .toSet();
-            final missingId = uniqueIds.firstWhere(
-              (categoryId) => !existingIds.contains(categoryId),
-            );
-            throw CategoryNotFoundException(missingId);
-          }
-        }
-
-        await (_db.delete(
-          _db.animeCategoryTable,
-        )..where((table) => table.animeId.equals(animeId))).go();
-
-        if (uniqueIds.isNotEmpty) {
-          await _db.batch((batch) {
-            batch.insertAll(_db.animeCategoryTable, [
-              for (final categoryId in uniqueIds)
-                AnimeCategoryTableCompanion.insert(
-                  animeId: animeId,
-                  categoryId: categoryId,
-                ),
-            ]);
-          });
-        }
+        await _validateCategoriesExist(uniqueIds);
+        await _replaceCategoryLinks(animeId, uniqueIds);
       }),
     );
   }
@@ -194,6 +345,51 @@ class AnimeRepository {
     return (_db.select(
       _db.animeTable,
     )..where((table) => table.id.equals(animeId))).getSingleOrNull();
+  }
+
+  Future<void> _validateCategoriesExist(List<int> uniqueCategoryIds) async {
+    if (uniqueCategoryIds.isEmpty) {
+      return;
+    }
+    final existingCategories = await (_db.select(
+      _db.categoryTable,
+    )..where((table) => table.id.isIn(uniqueCategoryIds))).get();
+    if (existingCategories.length != uniqueCategoryIds.length) {
+      final existingIds = existingCategories
+          .map((category) => category.id)
+          .toSet();
+      final missingId = uniqueCategoryIds.firstWhere(
+        (categoryId) => !existingIds.contains(categoryId),
+      );
+      throw CategoryNotFoundException(missingId);
+    }
+  }
+
+  Future<void> _replaceCategoryLinks(
+    int animeId,
+    List<int> uniqueCategoryIds,
+  ) async {
+    await (_db.delete(
+      _db.animeCategoryTable,
+    )..where((table) => table.animeId.equals(animeId))).go();
+
+    if (uniqueCategoryIds.isNotEmpty) {
+      await _db.batch((batch) {
+        batch.insertAll(_db.animeCategoryTable, [
+          for (final categoryId in uniqueCategoryIds)
+            AnimeCategoryTableCompanion.insert(
+              animeId: animeId,
+              categoryId: categoryId,
+            ),
+        ]);
+      });
+    }
+  }
+
+  void _validateEpisodeCount(int? value, String label) {
+    if (value != null && value < 0) {
+      throw ValidationException('$label cannot be negative.');
+    }
   }
 
   String _validateTitle(String title) {

@@ -37,7 +37,8 @@ dependencies:
   drift: ^2.36.0
   sqlite3: ^3.9.3
   path: ^1.9.1
-
+  win32: ^6.4.0
+  ffi: ^2.2.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -62,10 +63,9 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
-  # To add assets to your application, add an assets section, like this:
-  # assets:
-  #   - images/a_dot_burr.jpeg
-  #   - images/a_dot_ham.jpeg
+  # Branding assets rasterized from the original SVG sources in docs/.
+  assets:
+    - assets/branding/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
