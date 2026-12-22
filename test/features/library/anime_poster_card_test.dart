@@ -133,7 +133,37 @@ void main() {
     expect(find.text('F'), findsOneWidget);
   });
 
-  testWidgets('shows favourite, watch status, no-episode, and missing badges', (
+  testWidgets('shows favourite, watch status, and no-episode badges', (
+    tester,
+  ) async {
+    await pumpCard(
+      tester,
+      buildCard(
+        anime: testAnime(
+          title: 'Frieren',
+          isFavorite: true,
+          watchStatus: WatchStatusValues.watching,
+          videoCount: 0,
+          episodeCurrent: 3,
+          episodeTotal: 12,
+        ),
+        folderAvailability: FolderAvailability.exists,
+      ),
+    );
+
+    expect(find.byKey(const ValueKey('favourite-indicator-1')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('watch-status-indicator-1')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('no-episodes-chip-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('missing-folder-chip-1')), findsNothing);
+    expect(find.text('No episodes'), findsOneWidget);
+    expect(find.text('Folder missing'), findsNothing);
+    expect(find.text('Watching \u00B7 3 / 12 episodes'), findsOneWidget);
+  });
+
+  testWidgets('shows the missing-folder badge and suppresses No episodes', (
     tester,
   ) async {
     await pumpCard(
@@ -156,15 +186,32 @@ void main() {
       find.byKey(const ValueKey('watch-status-indicator-1')),
       findsOneWidget,
     );
-    expect(find.byKey(const ValueKey('no-episodes-chip-1')), findsOneWidget);
+    // The cached zero from an older scan must not be presented as a current
+    // "No episodes" result while the folder is missing.
+    expect(find.byKey(const ValueKey('no-episodes-chip-1')), findsNothing);
+    expect(find.text('No episodes'), findsNothing);
     expect(find.byKey(const ValueKey('missing-folder-chip-1')), findsOneWidget);
-    expect(find.text('No episodes'), findsOneWidget);
     expect(find.text('Folder missing'), findsOneWidget);
     expect(find.text('Watching \u00B7 3 / 12 episodes'), findsOneWidget);
     expect(
       find.byTooltip('Folder not found: C:\\anime\\frieren'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('keeps No episodes when the folder state is unknown', (
+    tester,
+  ) async {
+    await pumpCard(
+      tester,
+      buildCard(
+        anime: testAnime(videoCount: 0),
+        folderAvailability: FolderAvailability.unknown,
+      ),
+    );
+
+    expect(find.byKey(const ValueKey('no-episodes-chip-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('missing-folder-chip-1')), findsNothing);
   });
 
   testWidgets('hides badges for none, non-missing, and non-zero states', (
@@ -285,8 +332,35 @@ void main() {
     expect(label, contains('Frieren'));
     expect(label, contains('Favourite'));
     expect(label, contains('Completed'));
-    expect(label, contains('No episodes'));
+    expect(label, isNot(contains('No episodes')));
     expect(label, contains('Folder missing'));
+    semantics.dispose();
+  });
+
+  testWidgets('semantics label includes No episodes when the folder exists', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+
+    await pumpCard(
+      tester,
+      buildCard(
+        anime: testAnime(
+          isFavorite: true,
+          watchStatus: WatchStatusValues.completed,
+          videoCount: 0,
+        ),
+        folderAvailability: FolderAvailability.exists,
+      ),
+    );
+
+    final label = tester
+        .getSemantics(find.byKey(const ValueKey('anime-card-1')))
+        .label;
+    expect(label, contains('Favourite'));
+    expect(label, contains('Completed'));
+    expect(label, contains('No episodes'));
+    expect(label, isNot(contains('Folder missing')));
     semantics.dispose();
   });
 

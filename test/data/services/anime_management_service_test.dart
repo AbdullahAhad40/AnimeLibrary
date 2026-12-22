@@ -671,6 +671,167 @@ void main() {
   });
 
   test(
+    'relinkFolder validates empty, relative, missing, and file paths',
+    () async {
+      final anime = await service.createAnime(buildInput(title: 'Relink'));
+      final notAFolder = fixture.writeTinyPng('sources/not-a-folder.png');
+      final missingFolder = p.join(
+        fixture.rootDirectory.path,
+        'no-such-folder',
+      );
+
+      expect(
+        () => service.relinkFolder(animeId: anime.id, newFolderPath: '   '),
+        throwsA(
+          isA<ValidationException>().having(
+            (error) => error.message,
+            'message',
+            'Choose an anime folder.',
+          ),
+        ),
+      );
+      expect(
+        () => service.relinkFolder(
+          animeId: anime.id,
+          newFolderPath: 'relative/folder',
+        ),
+        throwsA(
+          isA<ValidationException>().having(
+            (error) => error.message,
+            'message',
+            'Enter an absolute folder path.',
+          ),
+        ),
+      );
+      for (final invalidPath in [missingFolder, notAFolder.path]) {
+        expect(
+          () => service.relinkFolder(
+            animeId: anime.id,
+            newFolderPath: invalidPath,
+          ),
+          throwsA(
+            isA<ValidationException>().having(
+              (error) => error.message,
+              'message',
+              'The selected anime folder does not exist.',
+            ),
+          ),
+          reason: invalidPath,
+        );
+      }
+
+      final unchanged = (await animeRepository.getAnimeById(anime.id))!;
+      expect(unchanged.folderPath, anime.folderPath);
+      expect(unchanged.updatedAt, anime.updatedAt);
+    },
+  );
+
+  test('relinkFolder clears scan metadata and preserves poster, categories, and folder contents', () async {
+    final action = await categoryRepository.createCategory('Action');
+    final drama = await categoryRepository.createCategory('Drama');
+    final source = fixture.writeTinyPng('sources/poster.png');
+    final created = await service.createAnime(
+      buildInput(
+        title: 'Relink Show',
+        description: 'Stays intact',
+        current: 6,
+        total: 12,
+        watchStatus: WatchStatusValues.watching,
+        favorite: true,
+        categories: [drama.id, action.id],
+        posterSourcePath: source.path,
+      ),
+    );
+    final scanTime = DateTime.utc(2025, 8, 9, 10, 11, 12);
+    await animeRepository.updateAnime(
+      (await animeRepository.getAnimeById(
+        created.id,
+      ))!.copyWith(videoCount: const Value(11), lastScannedAt: Value(scanTime)),
+    );
+    final before = (await animeRepository.getAnimeById(created.id))!;
+    final newFolder = fixture.createAnimeFolder(
+      'NewHome',
+      files: ['episode01.mkv', 'Season 1/episode02.mp4'],
+    );
+    final oldSnapshot = fixture.snapshotDirectory(animeFolder);
+    final newSnapshot = fixture.snapshotDirectory(newFolder);
+    final posterFile = File(
+      fixture.storagePaths.thumbnailFilePath(before.thumbnailPath!),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+
+    final relinked = await service.relinkFolder(
+      animeId: created.id,
+      newFolderPath: '  ${p.join(newFolder.path, 'nested', '..')}  ',
+    );
+
+    expect(relinked.folderPath, p.normalize(newFolder.path));
+    expect(relinked.videoCount, isNull);
+    expect(relinked.lastScannedAt, isNull);
+    expect(relinked.updatedAt.isAfter(before.updatedAt), isTrue);
+    expect(relinked.createdAt, before.createdAt);
+    expect(relinked.title, 'Relink Show');
+    expect(relinked.description, 'Stays intact');
+    expect(relinked.episodeCurrent, 6);
+    expect(relinked.episodeTotal, 12);
+    expect(relinked.watchStatus, WatchStatusValues.watching);
+    expect(relinked.isFavorite, isTrue);
+    expect(relinked.thumbnailPath, before.thumbnailPath);
+    expect(posterFile.existsSync(), isTrue);
+    expect(
+      (await animeRepository.getCategoriesForAnime(created.id))
+          .map((category) => category.name),
+      ['Action', 'Drama'],
+    );
+    expect(fixture.snapshotDirectory(animeFolder), oldSnapshot);
+    expect(fixture.snapshotDirectory(newFolder), newSnapshot);
+
+    await expectLater(
+      service.relinkFolder(animeId: 9999, newFolderPath: newFolder.path),
+      throwsA(isA<AnimeNotFoundException>()),
+    );
+  });
+
+  test(
+    'setFavorite delegates to the repository and returns the saved record',
+    () async {
+      final created = await service.createAnime(
+        buildInput(
+          title: 'Favourite Show',
+          description: 'Unchanged',
+          watchStatus: WatchStatusValues.watching,
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+
+      final favorited = await service.setFavorite(
+        animeId: created.id,
+        isFavorite: true,
+      );
+
+      expect(favorited.id, created.id);
+      expect(favorited.isFavorite, isTrue);
+      expect(favorited.updatedAt.isAfter(created.updatedAt), isTrue);
+      expect(favorited.title, 'Favourite Show');
+      expect(favorited.description, 'Unchanged');
+      expect(favorited.watchStatus, WatchStatusValues.watching);
+      expect(favorited.folderPath, created.folderPath);
+      expect(favorited.createdAt, created.createdAt);
+
+      final unfavorited = await service.setFavorite(
+        animeId: created.id,
+        isFavorite: false,
+      );
+      expect(unfavorited.isFavorite, isFalse);
+
+      await expectLater(
+        service.setFavorite(animeId: 9999, isFavorite: true),
+        throwsA(isA<AnimeNotFoundException>()),
+      );
+    },
+  );
+
+  test(
     'watchAllAnime emits ordered records and refreshes after writes',
     () async {
       final emissions = <List<String>>[];

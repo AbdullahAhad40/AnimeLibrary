@@ -8,6 +8,7 @@ import 'package:anime_library/data/db/tables.dart';
 import 'package:anime_library/data/repositories/anime_repository.dart';
 import 'package:anime_library/data/repositories/category_repository.dart';
 import 'package:anime_library/data/services/anime_management_service.dart';
+import 'package:anime_library/data/services/folder_scan_service.dart';
 import 'package:anime_library/data/services/thumbnail_storage_service.dart';
 import 'package:anime_library/features/anime_form/anime_form_page.dart';
 import 'package:anime_library/features/library/library_page.dart';
@@ -19,6 +20,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../../helpers/fake_file_picker.dart';
+import '../../helpers/fake_folder_scan_service.dart';
 import '../../helpers/pump_test_app.dart';
 import '../../helpers/sync_thumbnail_storage.dart';
 import '../../helpers/test_database.dart';
@@ -89,6 +91,7 @@ void main() {
   late CategoryRepository categoryRepository;
   late SyncThumbnailStorage syncThumbnails;
   late FakeAnimeFilePicker fakePicker;
+  late FakeFolderScanService scanFake;
   late AnimeManagementService service;
 
   setUp(() {
@@ -98,6 +101,9 @@ void main() {
     categoryRepository = CategoryRepository(db);
     syncThumbnails = SyncThumbnailStorage(fixture.storagePaths);
     fakePicker = FakeAnimeFilePicker();
+    scanFake = FakeFolderScanService(
+      defaultResult: const FolderScanResult.unknown(reason: 'test-default'),
+    );
     service = AnimeManagementService(
       repository: animeRepository,
       thumbnailStorage: syncThumbnails,
@@ -114,6 +120,7 @@ void main() {
       tester,
       database: db,
       storagePaths: fixture.storagePaths,
+      folderScanService: scanFake,
       overrides: [
         animeFilePickerProvider.overrideWithValue(fakePicker),
         thumbnailStorageServiceProvider.overrideWithValue(syncThumbnails),
@@ -387,6 +394,69 @@ void main() {
     expect(copied.readAsBytesSync(), TestStorageFixture.tinyPngBytes);
     expect(poster.readAsBytesSync(), TestStorageFixture.tinyPngBytes);
     expect(fixture.snapshotDirectory(folder), folderSnapshot);
+  });
+
+  testWidgets('saving a new anime requests a scan and persists the result', (
+    tester,
+  ) async {
+    await setLargeView(tester);
+    final folder = fixture.createAnimeFolder(
+      'Scan On Save',
+      files: ['episode01.mkv', 'season2/episode02.mkv'],
+    );
+    scanFake.defaultResult = const FolderScanResult.scanned(2);
+    await pumpFormApp(tester);
+    await openAddForm(tester);
+
+    await enterField(tester, 'anime-title-field', 'Scan On Save');
+    fakePicker.directoryResults.add(folder.path);
+    await tapFinder(tester, find.byKey(const Key('browse-folder-button')));
+    await tapFinder(tester, find.byKey(const Key('save-anime-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LibraryPage), findsOneWidget);
+    expect(scanFake.callCount, 1);
+    expect(scanFake.scannedPaths, [p.normalize(folder.path)]);
+    final saved = (await animeRepository.getAllAnime()).single;
+    expect(saved.videoCount, 2);
+    expect(saved.lastScannedAt, isNotNull);
+  });
+
+  testWidgets('editing to a different folder clears cached scan metadata', (
+    tester,
+  ) async {
+    await setLargeView(tester);
+    final folderA = fixture.createAnimeFolder('Folder A');
+    final folderB = fixture.createAnimeFolder('Folder B');
+    final scannerTime = DateTime.utc(2025, 4, 5, 6, 7, 8);
+    final created = await animeRepository.insertAnime(
+      title: 'Folder Changer',
+      folderPath: folderA.path,
+      description: 'Keep me',
+      episodeCurrent: 4,
+      episodeTotal: 12,
+      watchStatus: WatchStatusValues.watching,
+      videoCount: 7,
+      lastScannedAt: scannerTime,
+    );
+    await pumpFormApp(tester);
+    await openEditForm(tester, created.id);
+
+    await enterField(tester, 'anime-folder-field', folderB.path);
+    await tapFinder(tester, find.byKey(const Key('save-anime-button')));
+
+    expect(find.byType(LibraryPage), findsOneWidget);
+    expect(find.text('Anime updated.'), findsOneWidget);
+    expect(scanFake.scannedPaths, [p.normalize(folderB.path)]);
+    final updated = (await animeRepository.getAnimeById(created.id))!;
+    expect(updated.folderPath, p.normalize(folderB.path));
+    expect(updated.videoCount, isNull);
+    expect(updated.lastScannedAt, isNull);
+    expect(updated.description, 'Keep me');
+    expect(updated.episodeCurrent, 4);
+    expect(updated.episodeTotal, 12);
+    expect(updated.watchStatus, WatchStatusValues.watching);
+    expect(updated.createdAt, created.createdAt);
   });
 
   testWidgets(

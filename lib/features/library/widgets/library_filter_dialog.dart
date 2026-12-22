@@ -135,8 +135,8 @@ class LibraryFilterDialog extends ConsumerWidget {
                         contentPadding: EdgeInsets.zero,
                         title: const Text('No episodes only'),
                         subtitle: const Text(
-                          'Only anime with a completed scan can match. '
-                          'Scanning arrives in Phase 5.',
+                          'Only anime with a completed scan that found no video '
+                          'files can match.',
                         ),
                         value: filters.noEpisodesOnly,
                         onChanged: controller.setNoEpisodesOnly,

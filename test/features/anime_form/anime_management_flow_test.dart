@@ -320,4 +320,159 @@ void main() {
       expect(oldPosterFile.existsSync(), isTrue);
     },
   );
+
+  test(
+    'scan results, favourites, and re-links persist safely across restarts',
+    () async {
+      final posterSource = fixture.writeTinyPng('sources/poster.png');
+      var db = openFileDatabase(fixture);
+      addTearDown(() async => db.close());
+
+      var animeRepository = AnimeRepository(db);
+      var storage = ThumbnailStorageService(fixture.storagePaths);
+      var service = AnimeManagementService(
+        repository: animeRepository,
+        thumbnailStorage: storage,
+      );
+
+      final created = await service.createAnime(
+        AnimeSaveInput(
+          title: 'Integration Show',
+          folderPath: animeFolder.path,
+          description: 'Scan target',
+          newPosterSourcePath: posterSource.path,
+        ),
+      );
+      final posterFile = File(
+        fixture.storagePaths.thumbnailFilePath(created.thumbnailPath!),
+      );
+      expect(posterFile.readAsBytesSync(), TestStorageFixture.tinyPngBytes);
+      expect(fixture.snapshotDirectory(animeFolder), folderSnapshot);
+
+      final originalFolderPath = created.folderPath;
+      expect(originalFolderPath, p.normalize(animeFolder.path));
+
+      // A scan result is only written when the stored path matches exactly.
+      final firstScannedAt = DateTime.utc(2025, 7, 8, 9, 10, 11);
+      expect(
+        await animeRepository.updateAnimeScanResult(
+          animeId: created.id,
+          expectedFolderPath: originalFolderPath,
+          videoCount: 5,
+          scannedAt: firstScannedAt,
+        ),
+        isTrue,
+      );
+      expect(
+        await animeRepository.updateAnimeScanResult(
+          animeId: created.id,
+          expectedFolderPath: p.join(animeFolder.path, 'moved'),
+          videoCount: 9,
+          scannedAt: firstScannedAt,
+        ),
+        isFalse,
+      );
+      expect(
+        await animeRepository.updateAnimeScanResult(
+          animeId: created.id + 1,
+          expectedFolderPath: originalFolderPath,
+          videoCount: 9,
+          scannedAt: firstScannedAt,
+        ),
+        isFalse,
+      );
+      await service.setFavorite(animeId: created.id, isFavorite: true);
+      await db.close();
+
+      // Reopen and confirm the scan result and favourite survive a restart.
+      db = openFileDatabase(fixture);
+      await expectSchemaVersionOne(db);
+      animeRepository = AnimeRepository(db);
+      storage = ThumbnailStorageService(fixture.storagePaths);
+      service = AnimeManagementService(
+        repository: animeRepository,
+        thumbnailStorage: storage,
+      );
+
+      var reloaded = (await animeRepository.getAnimeById(created.id))!;
+      expect(reloaded.folderPath, originalFolderPath);
+      expect(reloaded.videoCount, 5);
+      expect(reloaded.lastScannedAt, firstScannedAt);
+      expect(reloaded.isFavorite, isTrue);
+      expect(reloaded.thumbnailPath, created.thumbnailPath);
+      expect(posterFile.existsSync(), isTrue);
+      expect(posterFile.readAsBytesSync(), TestStorageFixture.tinyPngBytes);
+      expect(fixture.snapshotDirectory(animeFolder), folderSnapshot);
+
+      // Re-link to a new folder: cached scan metadata is cleared, the poster
+      // and other fields survive, and both folders stay untouched on disk.
+      final newFolder = fixture.createAnimeFolder(
+        'Relinked Show',
+        files: ['episode01.mp4'],
+      );
+      final newFolderSnapshot = fixture.snapshotDirectory(newFolder);
+      final relinked = await service.relinkFolder(
+        animeId: created.id,
+        newFolderPath: newFolder.path,
+      );
+      expect(relinked.folderPath, p.normalize(newFolder.path));
+      expect(relinked.videoCount, isNull);
+      expect(relinked.lastScannedAt, isNull);
+      expect(relinked.isFavorite, isTrue);
+      expect(relinked.title, 'Integration Show');
+      expect(relinked.thumbnailPath, created.thumbnailPath);
+      expect(relinked.description, 'Scan target');
+      expect(relinked.updatedAt.isBefore(reloaded.updatedAt), isFalse);
+
+      // A stale result captured before the re-link must be rejected.
+      expect(
+        await animeRepository.updateAnimeScanResult(
+          animeId: created.id,
+          expectedFolderPath: originalFolderPath,
+          videoCount: 8,
+          scannedAt: DateTime.utc(2025, 8, 1),
+        ),
+        isFalse,
+      );
+      reloaded = (await animeRepository.getAnimeById(created.id))!;
+      expect(reloaded.folderPath, relinked.folderPath);
+      expect(reloaded.videoCount, isNull);
+      expect(reloaded.lastScannedAt, isNull);
+
+      // A result for the new path is accepted and does not bump updated_at.
+      final secondScannedAt = DateTime.utc(2025, 8, 2, 3, 4, 5);
+      expect(
+        await animeRepository.updateAnimeScanResult(
+          animeId: created.id,
+          expectedFolderPath: relinked.folderPath,
+          videoCount: 2,
+          scannedAt: secondScannedAt,
+        ),
+        isTrue,
+      );
+      reloaded = (await animeRepository.getAnimeById(created.id))!;
+      expect(reloaded.videoCount, 2);
+      expect(reloaded.lastScannedAt, secondScannedAt);
+      expect(reloaded.updatedAt, relinked.updatedAt);
+
+      await service.setFavorite(animeId: created.id, isFavorite: false);
+      await db.close();
+
+      // Reopen once more: re-link, scan result and favourite all persist.
+      db = openFileDatabase(fixture);
+      await expectSchemaVersionOne(db);
+      animeRepository = AnimeRepository(db);
+      reloaded = (await animeRepository.getAnimeById(created.id))!;
+      expect(reloaded.folderPath, p.normalize(newFolder.path));
+      expect(reloaded.videoCount, 2);
+      expect(reloaded.lastScannedAt, secondScannedAt);
+      expect(reloaded.isFavorite, isFalse);
+      expect(reloaded.thumbnailPath, created.thumbnailPath);
+      expect(reloaded.folderPath, relinked.folderPath);
+      expect(posterFile.existsSync(), isTrue);
+      expect(posterFile.readAsBytesSync(), TestStorageFixture.tinyPngBytes);
+      expect(fixture.snapshotDirectory(animeFolder), folderSnapshot);
+      expect(fixture.snapshotDirectory(newFolder), newFolderSnapshot);
+    },
+  );
 }

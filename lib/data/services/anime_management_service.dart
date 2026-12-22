@@ -165,25 +165,58 @@ class AnimeManagementService {
     );
   }
 
+  /// Re-links [animeId] to an explicitly chosen replacement folder.
+  ///
+  /// Only library metadata changes: the stored folder path is updated,
+  /// cached `video_count`/`last_scanned_at` are cleared so the new folder is
+  /// scanned, and `updated_at` is bumped. Poster data, categories, and every
+  /// other field are preserved, and nothing on disk is moved or modified.
+  Future<AnimeRecord> relinkFolder({
+    required int animeId,
+    required String newFolderPath,
+  }) {
+    final normalizedFolder = _validateSelectedFolder(newFolderPath);
+    return _repository.updateAnimeFolderPath(
+      animeId: animeId,
+      folderPath: normalizedFolder,
+    );
+  }
+
+  /// Toggles the favourite flag without touching any other field.
+  Future<AnimeRecord> setFavorite({
+    required int animeId,
+    required bool isFavorite,
+  }) {
+    return _repository.setAnimeFavorite(
+      animeId: animeId,
+      isFavorite: isFavorite,
+    );
+  }
+
+  String _validateSelectedFolder(String folderPath) {
+    final trimmed = folderPath.trim();
+    if (trimmed.isEmpty) {
+      throw const ValidationException('Choose an anime folder.');
+    }
+    if (!p.isAbsolute(trimmed)) {
+      throw const ValidationException('Enter an absolute folder path.');
+    }
+    final normalizedFolder = p.normalize(trimmed);
+    if (!_isExistingDirectory(normalizedFolder)) {
+      throw const ValidationException(
+        'The selected anime folder does not exist.',
+      );
+    }
+    return normalizedFolder;
+  }
+
   Future<AnimeSaveInput> _prepareInput(AnimeSaveInput input) async {
     final title = input.title.trim();
     if (title.isEmpty) {
       throw const ValidationException('Enter an anime title.');
     }
 
-    final folderPath = input.folderPath.trim();
-    if (folderPath.isEmpty) {
-      throw const ValidationException('Choose an anime folder.');
-    }
-    if (!p.isAbsolute(folderPath)) {
-      throw const ValidationException('Enter an absolute folder path.');
-    }
-    final normalizedFolder = p.normalize(folderPath);
-    if (!_isExistingDirectory(normalizedFolder)) {
-      throw const ValidationException(
-        'The selected anime folder does not exist.',
-      );
-    }
+    final normalizedFolder = _validateSelectedFolder(input.folderPath);
 
     final episodeCurrent = input.episodeCurrent;
     if (episodeCurrent != null && episodeCurrent < 0) {

@@ -1,13 +1,17 @@
 import 'package:anime_library/app.dart';
+import 'package:anime_library/core/services/explorer_service.dart';
 import 'package:anime_library/core/storage/storage_paths.dart';
 import 'package:anime_library/core/storage/storage_paths_provider.dart';
 import 'package:anime_library/data/db/database.dart';
 import 'package:anime_library/data/db/database_provider.dart';
+import 'package:anime_library/data/services/folder_scan_service.dart';
 import 'package:anime_library/data/services/folder_status_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fake_explorer_service.dart';
+import 'fake_folder_scan_service.dart';
 import 'fake_folder_status_service.dart';
 import 'test_database.dart';
 
@@ -17,6 +21,8 @@ Future<AppDatabase> pumpTestApp(
   StoragePaths? storagePaths,
   Override? storagePathsOverride,
   FolderStatusService? folderStatusService,
+  FolderScanService? folderScanService,
+  ExplorerService? explorerService,
   List<Override> overrides = const [],
 }) async {
   final db = database ?? createTestDatabase();
@@ -34,6 +40,12 @@ Future<AppDatabase> pumpTestApp(
             ),
         folderStatusServiceProvider.overrideWithValue(
           folderStatusService ?? defaultTestFolderStatusService,
+        ),
+        folderScanServiceProvider.overrideWithValue(
+          folderScanService ?? createDefaultTestFolderScanService(),
+        ),
+        explorerServiceProvider.overrideWithValue(
+          explorerService ?? defaultTestExplorerService(),
         ),
         ...overrides,
       ],

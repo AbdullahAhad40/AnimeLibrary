@@ -11,6 +11,7 @@ import 'package:anime_library/data/repositories/repository_exceptions.dart';
 import 'package:anime_library/data/repositories/settings_repository.dart';
 import 'package:anime_library/data/services/folder_status_service.dart';
 import 'package:anime_library/data/services/thumbnail_storage_service.dart';
+import 'package:anime_library/features/anime_detail/anime_detail_page.dart';
 import 'package:anime_library/features/anime_form/anime_form_page.dart';
 import 'package:anime_library/features/library/library_page.dart';
 import 'package:anime_library/features/library/library_providers.dart';
@@ -175,6 +176,118 @@ void main() {
     expect(find.byKey(const Key('library-refresh-folders')), findsOneWidget);
   });
 
+  testWidgets('tapping a card opens the detail page and back keeps state', (
+    tester,
+  ) async {
+    await setLargeView(tester);
+    final db = createTestDatabase();
+    final alpha = await insertAnime(db, fixture, title: 'Alpha');
+    await insertAnime(db, fixture, title: 'Beta');
+
+    await pumpTestApp(tester, database: db, storagePaths: fixture.storagePaths);
+    await openAnimePage(tester);
+
+    await tester.enterText(
+      find.byKey(const Key('library-search-field')),
+      'Alpha',
+    );
+    await tester.pumpAndSettle();
+    expect(cardTitles(tester), ['Alpha']);
+
+    await tester.tap(find.byKey(ValueKey('anime-card-${alpha.id}')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AnimeDetailPage), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('detail-title'))).data,
+      'Alpha',
+    );
+
+    await tester.tap(find.byKey(const Key('detail-back-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AnimeDetailPage), findsNothing);
+    expect(cardTitles(tester), ['Alpha']);
+    final field = tester.widget<TextField>(
+      find.byKey(const Key('library-search-field')),
+    );
+    expect(field.controller!.text, 'Alpha');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('suppresses the no-episodes chip only for missing folders', (
+    tester,
+  ) async {
+    await setLargeView(tester);
+    final db = createTestDatabase();
+    final existsFolder = fixture.createAnimeFolder('Exists Zero');
+    final missingFolder = fixture.createAnimeFolder('Missing Zero');
+    final unknownFolder = fixture.createAnimeFolder('Unknown Zero');
+    final exists = await insertAnime(
+      db,
+      fixture,
+      title: 'Exists Zero',
+      folderPath: existsFolder.path,
+      videoCount: 0,
+    );
+    final missing = await insertAnime(
+      db,
+      fixture,
+      title: 'Missing Zero',
+      folderPath: missingFolder.path,
+      videoCount: 0,
+    );
+    final unknown = await insertAnime(
+      db,
+      fixture,
+      title: 'Unknown Zero',
+      folderPath: unknownFolder.path,
+      videoCount: 0,
+    );
+    final statuses = StaticFolderStatusService(
+      statusByPath: {
+        normalizeFolderStatusPath(existsFolder.path): FolderAvailability.exists,
+        normalizeFolderStatusPath(missingFolder.path):
+            FolderAvailability.missing,
+        normalizeFolderStatusPath(unknownFolder.path):
+            FolderAvailability.unknown,
+      },
+    );
+
+    await pumpTestApp(
+      tester,
+      database: db,
+      storagePaths: fixture.storagePaths,
+      folderStatusService: statuses,
+    );
+    await openAnimePage(tester);
+
+    expect(
+      find.byKey(ValueKey('missing-folder-chip-${missing.id}')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(ValueKey('no-episodes-chip-${missing.id}')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(ValueKey('no-episodes-chip-${exists.id}')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(ValueKey('missing-folder-chip-${exists.id}')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(ValueKey('no-episodes-chip-${unknown.id}')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(ValueKey('missing-folder-chip-${unknown.id}')),
+      findsNothing,
+    );
+  });
+
   testWidgets('wires stored posters into the grid without placeholders', (
     tester,
   ) async {
@@ -274,6 +387,14 @@ void main() {
 
     await tester.tap(find.byKey(const Key('library-filters-button')));
     await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'Only anime with a completed scan that found no video files can match.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('filter-no-episodes-switch')), findsOneWidget);
 
     await tester.tap(find.byKey(ValueKey('filter-category-${action.id}')));
     await tester.pumpAndSettle();

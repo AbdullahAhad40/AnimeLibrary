@@ -13,6 +13,7 @@ import '../../data/repositories/repository_exceptions.dart';
 import '../../data/services/anime_management_service.dart';
 import '../../data/services/folder_status_service.dart';
 import '../../shared/widgets/anime_poster_card.dart';
+import '../../shared/widgets/delete_anime_dialog.dart';
 import '../../shared/widgets/empty_state.dart';
 import 'library_providers.dart';
 import 'library_query.dart';
@@ -148,7 +149,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           anime: anime,
           posterPath: _posterPathFor(anime, storagePaths),
           folderAvailability: _folderStatusFor(anime, folderState),
-          onOpen: () => _openEdit(context, anime.id),
+          onOpen: () => _openDetail(context, anime.id),
           onEdit: () => _openEdit(context, anime.id),
           onDelete: () => _confirmDelete(context, anime),
         );
@@ -209,6 +210,10 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     }
   }
 
+  Future<void> _openDetail(BuildContext context, int animeId) async {
+    await context.push<void>(AppRoutes.animeDetail(animeId));
+  }
+
   Future<void> _openEdit(BuildContext context, int animeId) async {
     final saved = await context.push<bool>(AppRoutes.animeEdit(animeId));
     if (saved == true && context.mounted) {
@@ -218,30 +223,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
 
   Future<void> _confirmDelete(BuildContext context, AnimeRecord anime) async {
     final messenger = ScaffoldMessenger.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete anime?'),
-        content: Text(
-          'Remove "${anime.title}" from your library?\n\n'
-          'Only removes it from the library. Your files are not deleted. '
-          "The library's copied poster is also removed, while the original "
-          'anime folder and its files remain untouched.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            key: const Key('confirm-delete-anime-button'),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) {
+    final confirmed = await showDeleteAnimeDialog(context, anime);
+    if (!confirmed) {
       return;
     }
 

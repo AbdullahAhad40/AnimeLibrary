@@ -238,7 +238,12 @@ class AnimeRepository {
 
   /// Updates an anime row, optionally writes/removes its poster through
   /// [posterWriter]/[removePoster], and replaces its category links in one
-  /// transaction while preserving scanner fields and `created_at`.
+  /// transaction while preserving `created_at`.
+  ///
+  /// Cached scanner fields (`video_count`/`last_scanned_at`) are preserved
+  /// while the stored folder path is unchanged and cleared in the same
+  /// transaction when the path actually changes, because any previous scan
+  /// result belongs to the old folder.
   Future<AnimeRecord> updateAnimeWithCategories({
     required int animeId,
     required String title,
@@ -284,6 +289,7 @@ class AnimeRepository {
           thumbnailPath = Value<String?>(normalizedPoster);
         }
 
+        final folderChanged = normalizedFolderPath != existing.folderPath;
         final companion = AnimeTableCompanion(
           title: Value(normalizedTitle),
           folderPath: Value(normalizedFolderPath),
@@ -293,6 +299,12 @@ class AnimeRepository {
           watchStatus: Value(watchStatus),
           isFavorite: Value(isFavorite),
           thumbnailPath: thumbnailPath,
+          videoCount: folderChanged
+              ? const Value<int?>(null)
+              : const Value<int?>.absent(),
+          lastScannedAt: folderChanged
+              ? const Value<DateTime?>(null)
+              : const Value<DateTime?>.absent(),
           updatedAt: Value(DateTime.now().toUtc()),
         );
         final updated = await (_db.update(
@@ -356,6 +368,108 @@ class AnimeRepository {
         }
       }),
     );
+  }
+
+  /// Persists a completed scan result only while the stored folder path still
+  /// matches [expectedFolderPath] exactly (after normalization).
+  ///
+  /// [expectedFolderPath] is the normalized `folder_path` captured from the
+  /// saved record when the scan started, so the comparison is an exact path
+  /// equality check and never relies on SQLite's Unicode-unaware `lower()`.
+  /// `updated_at` is deliberately left untouched because a background scan is
+  /// not a user edit. Returns `true` when the row was updated, or `false` when
+  /// the anime was deleted or its folder changed (a stale result that must be
+  /// discarded without error).
+  Future<bool> updateAnimeScanResult({
+    required int animeId,
+    required String expectedFolderPath,
+    required int videoCount,
+    required DateTime scannedAt,
+  }) {
+    if (videoCount < 0) {
+      throw const ValidationException('Video count cannot be negative.');
+    }
+    final normalizedExpectedPath = _validateFolderPath(expectedFolderPath);
+    final scannedAtUtc = scannedAt.toUtc();
+    return _guard('Could not save the scan result.', () async {
+      final updated =
+          await (_db.update(_db.animeTable)..where(
+                (table) =>
+                    table.id.equals(animeId) &
+                    table.folderPath.equals(normalizedExpectedPath),
+              ))
+              .write(
+                AnimeTableCompanion(
+                  videoCount: Value(videoCount),
+                  lastScannedAt: Value(scannedAtUtc),
+                ),
+              );
+      return updated > 0;
+    });
+  }
+
+  /// Updates only the stored folder path for [animeId], clears cached scan
+  /// metadata (`video_count`/`last_scanned_at`) and bumps `updated_at` in one
+  /// transaction.
+  ///
+  /// Every other field, the managed poster reference, and category links are
+  /// preserved; nothing on disk is touched.
+  Future<AnimeRecord> updateAnimeFolderPath({
+    required int animeId,
+    required String folderPath,
+  }) async {
+    final normalizedFolderPath = _validateFolderPath(folderPath);
+    return _guard('Could not re-link the anime folder.', () {
+      return _db.transaction(() async {
+        final existing = await _findById(animeId);
+        if (existing == null) {
+          throw AnimeNotFoundException(animeId);
+        }
+        await (_db.update(
+          _db.animeTable,
+        )..where((table) => table.id.equals(animeId))).write(
+          AnimeTableCompanion(
+            folderPath: Value(normalizedFolderPath),
+            videoCount: const Value<int?>(null),
+            lastScannedAt: const Value<DateTime?>(null),
+            updatedAt: Value(DateTime.now().toUtc()),
+          ),
+        );
+        final saved = await _findById(animeId);
+        if (saved == null) {
+          throw AnimeNotFoundException(animeId);
+        }
+        return saved;
+      });
+    });
+  }
+
+  /// Toggles only the favourite flag for [animeId] and bumps `updated_at`.
+  Future<AnimeRecord> setAnimeFavorite({
+    required int animeId,
+    required bool isFavorite,
+  }) async {
+    return _guard('Could not update the anime record.', () {
+      return _db.transaction(() async {
+        final existing = await _findById(animeId);
+        if (existing == null) {
+          throw AnimeNotFoundException(animeId);
+        }
+        await (_db.update(
+          _db.animeTable,
+        )..where((table) => table.id.equals(animeId))).write(
+          AnimeTableCompanion(
+            isFavorite: Value(isFavorite),
+            updatedAt: Value(DateTime.now().toUtc()),
+          ),
+        );
+        final saved = await _findById(animeId);
+        if (saved == null) {
+          throw AnimeNotFoundException(animeId);
+        }
+        return saved;
+      });
+    });
   }
 
   Future<void> setCategoriesForAnime(

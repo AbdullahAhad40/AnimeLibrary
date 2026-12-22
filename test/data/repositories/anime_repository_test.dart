@@ -402,4 +402,308 @@ void main() {
       throwsA(isA<PersistenceException>()),
     );
   });
+
+  group('updateAnimeScanResult', () {
+    test('persists count and UTC timestamp for the exact normalized path without bumping updated_at', () async {
+      final inserted = await repository.insertAnime(
+        title: 'Scanned',
+        folderPath: animeFolder('scan-match'),
+      );
+      final localScannedAt = DateTime(2025, 3, 4, 5, 6, 7);
+      final normalizedVariant = p.join(inserted.folderPath, 'sub', '..');
+
+      final updated = await repository.updateAnimeScanResult(
+        animeId: inserted.id,
+        expectedFolderPath: '  $normalizedVariant  ',
+        videoCount: 7,
+        scannedAt: localScannedAt,
+      );
+
+      expect(updated, isTrue);
+      final reloaded = (await repository.getAnimeById(inserted.id))!;
+      expect(reloaded.videoCount, 7);
+      expect(reloaded.lastScannedAt, localScannedAt.toUtc());
+      expect(reloaded.lastScannedAt!.isUtc, isTrue);
+      // A background scan is not a user edit.
+      expect(reloaded.updatedAt, inserted.updatedAt);
+    });
+
+    test('persists a zero count distinctly from NULL', () async {
+      final inserted = await repository.insertAnime(
+        title: 'Empty',
+        folderPath: animeFolder('scan-zero'),
+      );
+      final scannedAt = DateTime.utc(2025, 6, 7, 8, 9, 10);
+
+      final updated = await repository.updateAnimeScanResult(
+        animeId: inserted.id,
+        expectedFolderPath: inserted.folderPath,
+        videoCount: 0,
+        scannedAt: scannedAt,
+      );
+
+      expect(updated, isTrue);
+      final reloaded = (await repository.getAnimeById(inserted.id))!;
+      expect(reloaded.videoCount, 0);
+      expect(reloaded.lastScannedAt, scannedAt);
+    });
+
+    test('rejects case-only path differences and writes nothing', () async {
+      final inserted = await repository.insertAnime(
+        title: 'Case Sensitive',
+        folderPath: animeFolder('ScanCase'),
+      );
+      final lowerCasePath = inserted.folderPath.toLowerCase();
+      expect(lowerCasePath, isNot(inserted.folderPath));
+
+      final updated = await repository.updateAnimeScanResult(
+        animeId: inserted.id,
+        expectedFolderPath: lowerCasePath,
+        videoCount: 3,
+        scannedAt: DateTime.utc(2025, 1, 1),
+      );
+
+      expect(updated, isFalse);
+      final reloaded = (await repository.getAnimeById(inserted.id))!;
+      expect(reloaded.videoCount, isNull);
+      expect(reloaded.lastScannedAt, isNull);
+    });
+
+    test(
+      'rejects a different path, a deleted record, and negative counts',
+      () async {
+        final inserted = await repository.insertAnime(
+          title: 'Stale',
+          folderPath: animeFolder('scan-stale'),
+        );
+        final scannedAt = DateTime.utc(2025, 1, 1);
+
+        expect(
+          await repository.updateAnimeScanResult(
+            animeId: inserted.id,
+            expectedFolderPath: animeFolder('scan-other'),
+            videoCount: 2,
+            scannedAt: scannedAt,
+          ),
+          isFalse,
+        );
+        expect(
+          await repository.updateAnimeScanResult(
+            animeId: 9999,
+            expectedFolderPath: inserted.folderPath,
+            videoCount: 2,
+            scannedAt: scannedAt,
+          ),
+          isFalse,
+        );
+        expect(
+          () => repository.updateAnimeScanResult(
+            animeId: inserted.id,
+            expectedFolderPath: inserted.folderPath,
+            videoCount: -1,
+            scannedAt: scannedAt,
+          ),
+          throwsA(isA<ValidationException>()),
+        );
+        expect(
+          () => repository.updateAnimeScanResult(
+            animeId: inserted.id,
+            expectedFolderPath: 'relative/folder',
+            videoCount: 1,
+            scannedAt: scannedAt,
+          ),
+          throwsA(isA<ValidationException>()),
+        );
+
+        final reloaded = (await repository.getAnimeById(inserted.id))!;
+        expect(reloaded.videoCount, isNull);
+        expect(reloaded.lastScannedAt, isNull);
+      },
+    );
+  });
+
+  group('updateAnimeFolderPath', () {
+    test('changes only the folder path, clears scan metadata, and preserves all other data', () async {
+      final action = await categoryRepository.createCategory('Action');
+      final drama = await categoryRepository.createCategory('Drama');
+      final scanTime = DateTime.utc(2025, 2, 3, 4, 5, 6);
+      final inserted = await repository.insertAnime(
+        title: 'Relink Me',
+        folderPath: animeFolder('relink-old'),
+        thumbnailPath: 'thumbnails/poster.png',
+        description: 'Keep this description',
+        episodeCurrent: 4,
+        episodeTotal: 12,
+        watchStatus: WatchStatusValues.watching,
+        isFavorite: true,
+        videoCount: 9,
+        lastScannedAt: scanTime,
+      );
+      await repository.setCategoriesForAnime(inserted.id, [
+        drama.id,
+        action.id,
+      ]);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      final newPath = animeFolder('relink-new');
+
+      final updated = await repository.updateAnimeFolderPath(
+        animeId: inserted.id,
+        folderPath: '  ${p.join(newPath, 'nested', '..')}  ',
+      );
+
+      expect(updated.folderPath, p.normalize(newPath));
+      expect(updated.videoCount, isNull);
+      expect(updated.lastScannedAt, isNull);
+      expect(updated.updatedAt.isAfter(inserted.updatedAt), isTrue);
+      expect(updated.createdAt, inserted.createdAt);
+      expect(updated.title, 'Relink Me');
+      expect(updated.thumbnailPath, 'thumbnails/poster.png');
+      expect(updated.description, 'Keep this description');
+      expect(updated.episodeCurrent, 4);
+      expect(updated.episodeTotal, 12);
+      expect(updated.watchStatus, WatchStatusValues.watching);
+      expect(updated.isFavorite, isTrue);
+      final categories = await repository.getCategoriesForAnime(inserted.id);
+      expect(categories.map((category) => category.name), ['Action', 'Drama']);
+    });
+
+    test('rejects missing records and invalid folder paths', () async {
+      final inserted = await repository.insertAnime(
+        title: 'Relink Errors',
+        folderPath: animeFolder('relink-errors'),
+        videoCount: 3,
+      );
+
+      await expectLater(
+        repository.updateAnimeFolderPath(
+          animeId: 9999,
+          folderPath: animeFolder('relink-missing'),
+        ),
+        throwsA(isA<AnimeNotFoundException>()),
+      );
+      await expectLater(
+        repository.updateAnimeFolderPath(
+          animeId: inserted.id,
+          folderPath: 'relative/folder',
+        ),
+        throwsA(isA<ValidationException>()),
+      );
+      await expectLater(
+        repository.updateAnimeFolderPath(animeId: inserted.id, folderPath: ' '),
+        throwsA(isA<ValidationException>()),
+      );
+
+      final reloaded = (await repository.getAnimeById(inserted.id))!;
+      expect(reloaded.folderPath, inserted.folderPath);
+      expect(reloaded.videoCount, 3);
+      expect(reloaded.updatedAt, inserted.updatedAt);
+    });
+  });
+
+  group('setAnimeFavorite', () {
+    test('toggles only is_favorite and bumps updated_at', () async {
+      final scanTime = DateTime.utc(2025, 4, 5, 6, 7, 8);
+      final inserted = await repository.insertAnime(
+        title: 'Favourite Toggle',
+        folderPath: animeFolder('favourite-toggle'),
+        description: 'Unchanged',
+        watchStatus: WatchStatusValues.watching,
+        videoCount: 5,
+        lastScannedAt: scanTime,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+
+      final favorited = await repository.setAnimeFavorite(
+        animeId: inserted.id,
+        isFavorite: true,
+      );
+
+      expect(favorited.isFavorite, isTrue);
+      expect(favorited.updatedAt.isAfter(inserted.updatedAt), isTrue);
+      expect(favorited.title, 'Favourite Toggle');
+      expect(favorited.folderPath, inserted.folderPath);
+      expect(favorited.description, 'Unchanged');
+      expect(favorited.watchStatus, WatchStatusValues.watching);
+      expect(favorited.videoCount, 5);
+      expect(favorited.lastScannedAt, scanTime);
+      expect(favorited.createdAt, inserted.createdAt);
+
+      final unfavorited = await repository.setAnimeFavorite(
+        animeId: inserted.id,
+        isFavorite: false,
+      );
+      expect(unfavorited.isFavorite, isFalse);
+
+      await expectLater(
+        repository.setAnimeFavorite(animeId: 9999, isFavorite: true),
+        throwsA(isA<AnimeNotFoundException>()),
+      );
+    });
+  });
+
+  group('updateAnimeWithCategories scan metadata', () {
+    test('preserves scan fields when the stored path is unchanged', () async {
+      final scanTime = DateTime.utc(2025, 7, 8, 9, 10, 11);
+      final inserted = await repository.insertAnime(
+        title: 'Keep Scan',
+        folderPath: animeFolder('edit-same-path'),
+        videoCount: 7,
+        lastScannedAt: scanTime,
+      );
+
+      final updated = await repository.updateAnimeWithCategories(
+        animeId: inserted.id,
+        title: 'Keep Scan Renamed',
+        folderPath: p.join(inserted.folderPath, 'sub', '..'),
+      );
+
+      expect(updated.videoCount, 7);
+      expect(updated.lastScannedAt, scanTime);
+      expect(updated.folderPath, inserted.folderPath);
+    });
+
+    test(
+      'clears scan fields when the normalized path actually changes',
+      () async {
+        final scanTime = DateTime.utc(2025, 7, 8, 9, 10, 11);
+        final inserted = await repository.insertAnime(
+          title: 'Change Path',
+          folderPath: animeFolder('edit-old-path'),
+          videoCount: 7,
+          lastScannedAt: scanTime,
+        );
+
+        final updated = await repository.updateAnimeWithCategories(
+          animeId: inserted.id,
+          title: 'Change Path',
+          folderPath: animeFolder('edit-new-path'),
+        );
+
+        expect(updated.videoCount, isNull);
+        expect(updated.lastScannedAt, isNull);
+      },
+    );
+
+    test('clears scan fields for a case-only stored path change', () async {
+      final scanTime = DateTime.utc(2025, 7, 8, 9, 10, 11);
+      final inserted = await repository.insertAnime(
+        title: 'Case Change',
+        folderPath: animeFolder('EditCase'),
+        videoCount: 4,
+        lastScannedAt: scanTime,
+      );
+      final caseChangedPath = inserted.folderPath.toLowerCase();
+      expect(caseChangedPath, isNot(inserted.folderPath));
+
+      final updated = await repository.updateAnimeWithCategories(
+        animeId: inserted.id,
+        title: 'Case Change',
+        folderPath: caseChangedPath,
+      );
+
+      expect(updated.folderPath, p.normalize(caseChangedPath));
+      expect(updated.videoCount, isNull);
+      expect(updated.lastScannedAt, isNull);
+    });
+  });
 }

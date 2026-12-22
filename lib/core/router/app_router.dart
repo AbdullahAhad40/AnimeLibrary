@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/anime_detail/anime_detail_page.dart';
 import '../../features/anime_form/anime_form_page.dart';
 import '../../features/home/home_page.dart';
 import '../../features/library/library_page.dart';
@@ -14,6 +15,7 @@ abstract final class AppRoutes {
   static const String animeNew = '/anime/new';
   static const String settings = '/settings';
 
+  static String animeDetail(int animeId) => '/anime/$animeId';
   static String animeEdit(int animeId) => '/anime/$animeId/edit';
 }
 
@@ -60,6 +62,16 @@ final routerProvider = Provider<GoRouter>((ref) {
                       animeId:
                           int.tryParse(state.pathParameters['animeId'] ?? '') ??
                           -1,
+                    ),
+                  ),
+                  // Declared after `new` and `:animeId/edit` so `/anime/new`
+                  // is never captured as an anime id.
+                  GoRoute(
+                    path: ':animeId',
+                    builder: (context, state) => AnimeDetailPage(
+                      animeId: int.tryParse(
+                        state.pathParameters['animeId'] ?? '',
+                      ),
                     ),
                   ),
                 ],

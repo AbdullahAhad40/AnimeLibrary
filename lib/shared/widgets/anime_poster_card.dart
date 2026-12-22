@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_theme_extensions.dart';
@@ -7,6 +5,7 @@ import '../../data/db/database.dart' show AnimeRecord;
 import '../../data/db/tables.dart';
 import '../../data/services/folder_status_service.dart';
 import '../../features/library/library_models.dart';
+import 'anime_poster_image.dart';
 
 /// Actions available from a poster card's overflow menu.
 enum AnimePosterCardAction { edit, delete }
@@ -111,24 +110,7 @@ class _AnimePosterCardState extends State<AnimePosterCard> {
   }
 
   Widget _buildPoster(BuildContext context) {
-    final path = widget.posterPath;
-    if (path == null) {
-      return _PosterPlaceholder(
-        key: ValueKey('poster-placeholder-${widget.anime.id}'),
-        initial: _initial,
-      );
-    }
-    return Image.file(
-      File(path),
-      fit: BoxFit.cover,
-      cacheWidth: 400,
-      filterQuality: FilterQuality.medium,
-      gaplessPlayback: true,
-      errorBuilder: (context, error, stackTrace) => _PosterPlaceholder(
-        key: ValueKey('poster-placeholder-${widget.anime.id}'),
-        initial: _initial,
-      ),
-    );
+    return AnimePosterImage(anime: widget.anime, posterPath: widget.posterPath);
   }
 
   Widget _buildBottomOverlay(BuildContext context) {
@@ -141,8 +123,12 @@ class _AnimePosterCardState extends State<AnimePosterCard> {
             ? AppWarningColors.dark
             : AppWarningColors.light);
 
+    final folderMissing =
+        widget.folderAvailability == FolderAvailability.missing;
     final badges = <Widget>[
-      if (anime.videoCount == 0)
+      // A missing folder must never be labelled "No episodes": the cached
+      // zero came from an older scan and the folder is currently unavailable.
+      if (anime.videoCount == 0 && !folderMissing)
         _StatusBadge(
           key: ValueKey('no-episodes-chip-${anime.id}'),
           label: 'No episodes',
@@ -150,7 +136,7 @@ class _AnimePosterCardState extends State<AnimePosterCard> {
           foreground: colorScheme.onErrorContainer,
           tooltip: 'The last scan found no video files in this folder.',
         ),
-      if (widget.folderAvailability == FolderAvailability.missing)
+      if (folderMissing)
         _StatusBadge(
           key: ValueKey('missing-folder-chip-${anime.id}'),
           label: 'Folder missing',
@@ -295,13 +281,10 @@ class _AnimePosterCardState extends State<AnimePosterCard> {
     return parts.join(' \u00B7 ');
   }
 
-  String get _initial {
-    final runes = widget.anime.title.runes;
-    return runes.isEmpty ? '?' : String.fromCharCode(runes.first);
-  }
-
   String _semanticsLabel() {
     final anime = widget.anime;
+    final folderMissing =
+        widget.folderAvailability == FolderAvailability.missing;
     final parts = <String>[anime.title];
     if (anime.isFavorite) {
       parts.add('Favourite');
@@ -309,57 +292,13 @@ class _AnimePosterCardState extends State<AnimePosterCard> {
     if (anime.watchStatus != WatchStatusValues.none) {
       parts.add(watchStatusLabel(anime.watchStatus));
     }
-    if (anime.videoCount == 0) {
+    if (anime.videoCount == 0 && !folderMissing) {
       parts.add('No episodes');
     }
-    if (widget.folderAvailability == FolderAvailability.missing) {
+    if (folderMissing) {
       parts.add('Folder missing');
     }
     return parts.join('. ');
-  }
-}
-
-class _PosterPlaceholder extends StatelessWidget {
-  const _PosterPlaceholder({super.key, required this.initial});
-
-  final String initial;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            colorScheme.primaryContainer,
-            colorScheme.secondaryContainer,
-          ],
-        ),
-      ),
-      alignment: Alignment.center,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.movie_outlined,
-            size: 34,
-            color: colorScheme.onPrimaryContainer.withValues(alpha: 0.8),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            initial,
-            style: theme.textTheme.displaySmall?.copyWith(
-              color: colorScheme.onPrimaryContainer,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
-      ),
-    );
   }
 }
 

@@ -17,6 +17,7 @@ import '../../data/repositories/anime_repository.dart';
 import '../../data/repositories/repository_exceptions.dart';
 import '../../data/services/anime_management_service.dart';
 import '../../shared/widgets/empty_state.dart';
+import '../scanning/anime_scan_controller.dart';
 import 'anime_form_data.dart';
 import 'widgets/category_selection_field.dart';
 import 'widgets/poster_picker_field.dart';
@@ -284,17 +285,20 @@ class _AnimeFormPageState extends ConsumerState<AnimeFormPage> {
 
     try {
       final service = ref.read(animeManagementServiceProvider);
-      if (widget.isEdit) {
-        await service.updateAnime(
-          animeId: widget.animeId!,
-          input: draft.toSaveInput(),
-        );
-      } else {
-        await service.createAnime(draft.toSaveInput());
-      }
+      final saved = widget.isEdit
+          ? await service.updateAnime(
+              animeId: widget.animeId!,
+              input: draft.toSaveInput(),
+            )
+          : await service.createAnime(draft.toSaveInput());
       if (!mounted) {
         return;
       }
+      unawaited(
+        ref
+            .read(animeScanControllerProvider.notifier)
+            .requestScan(animeId: saved.id, folderPath: saved.folderPath),
+      );
       _leave(saved: true);
     } on RepositoryException catch (error) {
       if (!mounted) {
