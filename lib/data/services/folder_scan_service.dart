@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/constants/video_extensions.dart';
+import 'episode_models.dart';
 import 'folder_status_service.dart';
 
 /// Outcome category of one folder scan.
@@ -20,16 +21,26 @@ class FolderScanResult {
   const FolderScanResult._({
     required this.status,
     this.videoCount,
+    this.files,
     this.incomplete = false,
     this.reason,
   });
 
-  const FolderScanResult.scanned(int count, {bool incomplete = false})
-    : this._(
-        status: FolderScanStatus.scanned,
-        videoCount: count,
-        incomplete: incomplete,
-      );
+  /// A completed scan.
+  ///
+  /// [files] carries the discovered video files when the worker collected
+  /// them. Results without [files] are count-only results used by tests and
+  /// older workers.
+  const FolderScanResult.scanned(
+    int count, {
+    bool incomplete = false,
+    List<ScannedEpisodeFile>? files,
+  }) : this._(
+         status: FolderScanStatus.scanned,
+         videoCount: count,
+         files: files,
+         incomplete: incomplete,
+       );
 
   const FolderScanResult.missing() : this._(status: FolderScanStatus.missing);
 
@@ -44,6 +55,9 @@ class FolderScanResult {
   /// Recursive video file count; only set for [FolderScanStatus.scanned].
   final int? videoCount;
 
+  /// Video files discovered by the scan, or `null` for count-only results.
+  final List<ScannedEpisodeFile>? files;
+
   /// `true` when the scan finished but at least one subfolder was unreadable,
   /// so [videoCount] is a lower bound.
   final bool incomplete;
@@ -56,6 +70,7 @@ class FolderScanResult {
     return 'FolderScanResult('
         'status: ${status.name}'
         '${videoCount != null ? ', videoCount: $videoCount' : ''}'
+        '${files != null ? ', files: ${files!.length}' : ''}'
         '${incomplete ? ', incomplete: true' : ''}'
         '${reason != null ? ', reason: $reason' : ''})';
   }
@@ -141,12 +156,13 @@ class WindowsFolderScanService implements FolderScanService {
   }
 }
 
-/// Performs the recursive count in the worker isolate.
+/// Performs the recursive scan in the worker isolate.
 ///
 /// The probe (three-state availability) runs first. Traversal uses an
 /// explicit stack and `Directory.list(followLinks: false)` per directory;
 /// symlinks/junctions are skipped and never followed. Only `File` entities
-/// with a supported video extension are counted.
+/// with a supported video extension are collected, together with their path
+/// relative to the scanned folder, first-level group key, and file size.
 class FolderScanWorker {
   FolderScanWorker({
     WindowsFolderStatusProbe? probe,
@@ -178,23 +194,49 @@ class FolderScanWorker {
         break;
     }
 
-    var videoCount = 0;
+    final files = <ScannedEpisodeFile>[];
     var inaccessibleDirectories = 0;
-    final stack = <String>[normalized];
-    var isRoot = true;
+    final stack = <_PendingScanDirectory>[
+      _PendingScanDirectory(
+        path: normalized,
+        relativeSegments: const <String>[],
+      ),
+    ];
 
     while (stack.isNotEmpty) {
-      final directoryPath = stack.removeLast();
-      final listingRoot = isRoot;
-      isRoot = false;
+      final task = stack.removeLast();
+      final listingRoot = task.relativeSegments.isEmpty;
       try {
-        await for (final entity in _listDirectory(directoryPath)) {
+        await for (final entity in _listDirectory(task.path)) {
           if (entity is File) {
-            if (isSupportedVideoFileName(entity.path)) {
-              videoCount++;
+            final fileName = p.basename(entity.path);
+            if (isSupportedVideoFileName(fileName)) {
+              final relativeSegments = <String>[
+                ...task.relativeSegments,
+                fileName,
+              ];
+              files.add(
+                ScannedEpisodeFile(
+                  relPath: relativeSegments.join('/'),
+                  fileName: fileName,
+                  fileSize: await _readFileSize(entity),
+                  groupKey: task.relativeSegments.isEmpty
+                      ? ''
+                      : task.relativeSegments.first,
+                ),
+              );
             }
           } else if (entity is Directory) {
-            stack.add(entity.path);
+            final directoryName = p.basename(entity.path);
+            stack.add(
+              _PendingScanDirectory(
+                path: entity.path,
+                relativeSegments: <String>[
+                  ...task.relativeSegments,
+                  directoryName,
+                ],
+              ),
+            );
           }
           // Link entities (symlinks, junctions) and anything else are skipped.
         }
@@ -217,19 +259,45 @@ class FolderScanWorker {
       }
     }
 
+    final videoCount = files.length;
     if (inaccessibleDirectories == 0) {
-      return FolderScanResult.scanned(videoCount);
+      return FolderScanResult.scanned(videoCount, files: files);
     }
     if (videoCount > 0) {
-      return FolderScanResult.scanned(videoCount, incomplete: true);
+      return FolderScanResult.scanned(
+        videoCount,
+        incomplete: true,
+        files: files,
+      );
     }
     // Never persist a zero count for a partially unreadable tree.
     return const FolderScanResult.unknown(reason: 'incomplete');
   }
 
+  Future<int> _readFileSize(File file) async {
+    try {
+      final length = await file.length();
+      return length < 0 ? 0 : length;
+    } catch (_) {
+      // A file that disappears mid-scan or cannot be stat'ed keeps the scan
+      // usable; the next scan can correct the size.
+      return 0;
+    }
+  }
+
   static Stream<FileSystemEntity> _listDirectoryOnDisk(String path) {
     return Directory(path).list(followLinks: false);
   }
+}
+
+class _PendingScanDirectory {
+  const _PendingScanDirectory({
+    required this.path,
+    required this.relativeSegments,
+  });
+
+  final String path;
+  final List<String> relativeSegments;
 }
 
 /// Runs one folder scan in a short-lived background isolate.
@@ -373,9 +441,18 @@ class IsolateFolderScanRunner implements FolderScanService {
       case FolderScanStatus.scanned:
         final count = message['videoCount'];
         if (count is int && count >= 0) {
+          final parsedFiles = _filesFromMessage(message['files']);
+          if (!parsedFiles.valid) {
+            return const FolderScanResult.unknown(reason: 'invalid-result');
+          }
+          final files = parsedFiles.files;
+          if (files != null && files.length != count) {
+            return const FolderScanResult.unknown(reason: 'invalid-result');
+          }
           return FolderScanResult.scanned(
             count,
             incomplete: message['incomplete'] == true,
+            files: files,
           );
         }
         return const FolderScanResult.unknown(reason: 'invalid-result');
@@ -390,6 +467,52 @@ class IsolateFolderScanRunner implements FolderScanService {
         );
     }
   }
+
+  /// Parses the optional `files` payload of a worker message.
+  static _ParsedScanFiles _filesFromMessage(Object? rawFiles) {
+    if (rawFiles == null) {
+      return const _ParsedScanFiles.valid(null);
+    }
+    if (rawFiles is! List) {
+      return const _ParsedScanFiles.invalid();
+    }
+    final files = <ScannedEpisodeFile>[];
+    for (final raw in rawFiles) {
+      if (raw is! Map) {
+        return const _ParsedScanFiles.invalid();
+      }
+      final relPath = raw['relPath'];
+      final fileName = raw['fileName'];
+      final fileSize = raw['fileSize'];
+      final groupKey = raw['groupKey'];
+      if (relPath is! String ||
+          relPath.isEmpty ||
+          fileName is! String ||
+          fileName.isEmpty ||
+          fileSize is! int ||
+          fileSize < 0 ||
+          groupKey is! String) {
+        return const _ParsedScanFiles.invalid();
+      }
+      files.add(
+        ScannedEpisodeFile(
+          relPath: relPath,
+          fileName: fileName,
+          fileSize: fileSize,
+          groupKey: groupKey,
+        ),
+      );
+    }
+    return _ParsedScanFiles.valid(List<ScannedEpisodeFile>.unmodifiable(files));
+  }
+}
+
+class _ParsedScanFiles {
+  const _ParsedScanFiles.valid(this.files) : valid = true;
+  const _ParsedScanFiles.invalid() : files = null, valid = false;
+
+  final List<ScannedEpisodeFile>? files;
+  final bool valid;
 }
 
 /// Default worker entry point for one folder scan.
@@ -411,6 +534,17 @@ Future<void> _runFolderScanWorker(String path, SendPort sendPort) async {
     'status': result.status.name,
     'videoCount': result.videoCount,
     'incomplete': result.incomplete,
+    'files': result.files == null
+        ? null
+        : <Map<String, Object?>>[
+            for (final file in result.files!)
+              <String, Object?>{
+                'relPath': file.relPath,
+                'fileName': file.fileName,
+                'fileSize': file.fileSize,
+                'groupKey': file.groupKey,
+              },
+          ],
     'reason': result.reason,
   });
 }

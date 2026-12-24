@@ -62,17 +62,17 @@ class CategorySelectionField extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'No categories yet. Add some in Settings',
+                    'No categories yet. Add some in More → Categories',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: colorScheme.onSurfaceVariant,
                     ),
                   ),
                   const SizedBox(height: 8),
                   OutlinedButton.icon(
-                    key: const Key('open-settings-categories-button'),
-                    onPressed: () => context.go(AppRoutes.settings),
-                    icon: const Icon(Icons.settings_outlined),
-                    label: const Text('Open Settings'),
+                    key: const Key('open-categories-button'),
+                    onPressed: () => context.go(AppRoutes.moreCategories),
+                    icon: const Icon(Icons.sell_outlined),
+                    label: const Text('Open Categories'),
                   ),
                 ],
               );

@@ -37,6 +37,27 @@ class AnimeNotFoundException extends RepositoryException {
   final int animeId;
 }
 
+class EpisodeNotFoundException extends RepositoryException {
+  EpisodeNotFoundException(this.episodeId)
+    : super('The selected episode no longer exists.');
+
+  final int episodeId;
+}
+
+class DuplicateHomeCollectionNameException extends RepositoryException {
+  DuplicateHomeCollectionNameException(this.name)
+    : super('A collection named "$name" already exists.');
+
+  final String name;
+}
+
+class HomeCollectionNotFoundException extends RepositoryException {
+  HomeCollectionNotFoundException(this.collectionId)
+    : super('The selected collection no longer exists.');
+
+  final int collectionId;
+}
+
 /// A storage/database operation failed unexpectedly.
 class PersistenceException extends RepositoryException {
   const PersistenceException(super.message, {super.cause});

@@ -10,6 +10,7 @@ import '../../core/router/app_router.dart';
 import '../../core/services/file_picker_service.dart';
 import '../../core/storage/storage_paths.dart';
 import '../../core/storage/storage_paths_provider.dart';
+import '../../core/theme/app_layout.dart';
 import '../../core/theme/app_theme_extensions.dart';
 import '../../data/db/database.dart' show AnimeRecord;
 import '../../data/db/tables.dart';
@@ -40,7 +41,6 @@ class _AnimeFormPageState extends ConsumerState<AnimeFormPage> {
   final _formKey = GlobalKey<FormState>();
   final _titleController = TextEditingController();
   final _folderController = TextEditingController();
-  final _episodeCurrentController = TextEditingController();
   final _episodeTotalController = TextEditingController();
   final _descriptionController = TextEditingController();
 
@@ -57,6 +57,10 @@ class _AnimeFormPageState extends ConsumerState<AnimeFormPage> {
   AnimeRecord? _duplicateMatch;
   int _duplicateCheckSequence = 0;
 
+  /// Legacy `episode_current` value, kept untouched when editing because the
+  /// field is retired (watched counts are computed from episodes now).
+  int? _existingEpisodeCurrent;
+
   @override
   void initState() {
     super.initState();
@@ -72,7 +76,6 @@ class _AnimeFormPageState extends ConsumerState<AnimeFormPage> {
     _folderController.removeListener(_onFolderChanged);
     _titleController.dispose();
     _folderController.dispose();
-    _episodeCurrentController.dispose();
     _episodeTotalController.dispose();
     _descriptionController.dispose();
     super.dispose();
@@ -149,9 +152,9 @@ class _AnimeFormPageState extends ConsumerState<AnimeFormPage> {
 
       _titleController.text = anime.title;
       _folderController.text = anime.folderPath;
-      _episodeCurrentController.text = anime.episodeCurrent?.toString() ?? '';
       _episodeTotalController.text = anime.episodeTotal?.toString() ?? '';
       _descriptionController.text = anime.description ?? '';
+      _existingEpisodeCurrent = anime.episodeCurrent;
       setState(() {
         _watchStatus = WatchStatusValues.all.contains(anime.watchStatus)
             ? anime.watchStatus
@@ -270,7 +273,7 @@ class _AnimeFormPageState extends ConsumerState<AnimeFormPage> {
       title: _titleController.text,
       folderPath: _folderController.text,
       description: _descriptionController.text,
-      episodeCurrent: parseEpisodeCount(_episodeCurrentController.text),
+      episodeCurrent: _existingEpisodeCurrent,
       episodeTotal: parseEpisodeCount(_episodeTotalController.text),
       watchStatus: _watchStatus,
       isFavorite: _isFavorite,
@@ -420,10 +423,10 @@ class _AnimeFormPageState extends ConsumerState<AnimeFormPage> {
         title: Text(pageTitle),
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+        padding: AppLayout.pageInsets,
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 820),
+            constraints: const BoxConstraints(maxWidth: AppLayout.maxFormWidth),
             child: Form(
               key: _formKey,
               child: Card(
@@ -562,37 +565,16 @@ class _AnimeFormPageState extends ConsumerState<AnimeFormPage> {
                         ),
                       ),
                       const SizedBox(height: 20),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: TextFormField(
-                              key: const Key('episode-current-field'),
-                              controller: _episodeCurrentController,
-                              enabled: !_isSaving,
-                              decoration: const InputDecoration(
-                                labelText: 'Current episode',
-                                border: OutlineInputBorder(),
-                              ),
-                              keyboardType: TextInputType.number,
-                              validator: validateEpisodeCount,
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: TextFormField(
-                              key: const Key('episode-total-field'),
-                              controller: _episodeTotalController,
-                              enabled: !_isSaving,
-                              decoration: const InputDecoration(
-                                labelText: 'Total episodes',
-                                border: OutlineInputBorder(),
-                              ),
-                              keyboardType: TextInputType.number,
-                              validator: validateEpisodeCount,
-                            ),
-                          ),
-                        ],
+                      TextFormField(
+                        key: const Key('episode-total-field'),
+                        controller: _episodeTotalController,
+                        enabled: !_isSaving,
+                        decoration: const InputDecoration(
+                          labelText: 'Total episodes',
+                          border: OutlineInputBorder(),
+                        ),
+                        keyboardType: TextInputType.number,
+                        validator: validateEpisodeCount,
                       ),
                       const SizedBox(height: 16),
                       TextFormField(

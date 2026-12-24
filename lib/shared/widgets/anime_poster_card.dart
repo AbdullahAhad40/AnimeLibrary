@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/app_theme_extensions.dart';
 import '../../data/db/database.dart' show AnimeRecord;
 import '../../data/db/tables.dart';
+import '../../data/services/episode_models.dart';
 import '../../data/services/folder_status_service.dart';
 import '../../features/library/library_models.dart';
 import 'anime_poster_image.dart';
@@ -22,9 +23,15 @@ class AnimePosterCard extends StatefulWidget {
     required this.anime,
     required this.posterPath,
     required this.folderAvailability,
+    this.episodeCounts,
     required this.onOpen,
-    required this.onEdit,
-    required this.onDelete,
+    this.onEdit,
+    this.onDelete,
+    this.selectionMode = false,
+    this.selected = false,
+    this.onToggleSelected,
+    this.onLongPress,
+    this.showMenu = true,
   });
 
   final AnimeRecord anime;
@@ -36,9 +43,23 @@ class AnimePosterCard extends StatefulWidget {
   /// show no badge.
   final FolderAvailability? folderAvailability;
 
+  /// Watched / total episode counts shown as a progress chip. The chip and the
+  /// thin bottom progress bar are hidden while the counts are unknown or the
+  /// library has no episodes yet.
+  final EpisodeCounts? episodeCounts;
+
   final VoidCallback onOpen;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
+
+  /// Whether the card shows a selection checkbox and toggles selection on tap.
+  final bool selectionMode;
+  final bool selected;
+  final VoidCallback? onToggleSelected;
+  final VoidCallback? onLongPress;
+
+  /// Whether the always-visible overflow menu is shown (off on Home cards).
+  final bool showMenu;
 
   @override
   State<AnimePosterCard> createState() => _AnimePosterCardState();
@@ -74,13 +95,18 @@ class _AnimePosterCardState extends State<AnimePosterCard> {
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
               side: BorderSide(
-                color: _highlighted
-                    ? colorScheme.primary.withValues(alpha: 0.85)
+                color: widget.selected || _highlighted
+                    ? colorScheme.primary.withValues(alpha: 0.9)
                     : colorScheme.outlineVariant,
+                width: widget.selected ? 2 : 1,
               ),
             ),
             child: InkWell(
-              onTap: widget.onOpen,
+              onTap: widget.selectionMode
+                  ? (widget.onToggleSelected ?? widget.onOpen)
+                  : widget.onOpen,
+              onLongPress: widget.onLongPress,
+              onSecondaryTap: widget.onLongPress,
               onFocusChange: (value) => setState(() => _focused = value),
               hoverColor: Colors.transparent,
               focusColor: Colors.transparent,
@@ -89,17 +115,40 @@ class _AnimePosterCardState extends State<AnimePosterCard> {
                 children: [
                   _buildPoster(context),
                   _buildBottomOverlay(context),
+                  if (_hasEpisodeProgress)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: _PosterProgressBar(
+                        key: ValueKey('episode-progress-bar-${anime.id}'),
+                        fraction:
+                            widget.episodeCounts!.watched /
+                            widget.episodeCounts!.total,
+                      ),
+                    ),
+                  if (widget.selectionMode)
+                    Positioned(
+                      top: 6,
+                      left: 6,
+                      child: _SelectionCheckbox(
+                        animeId: anime.id,
+                        selected: widget.selected,
+                        onChanged: widget.onToggleSelected,
+                      ),
+                    ),
                   if (anime.isFavorite)
                     Positioned(
-                      top: 8,
+                      top: widget.selectionMode ? 46 : 8,
                       left: 8,
                       child: _FavouriteBadge(animeId: anime.id),
                     ),
-                  Positioned(
-                    top: 6,
-                    right: 6,
-                    child: _buildTopRightControls(context),
-                  ),
+                  if (!widget.selectionMode)
+                    Positioned(
+                      top: 6,
+                      right: 6,
+                      child: _buildTopRightControls(context),
+                    ),
                 ],
               ),
             ),
@@ -107,6 +156,11 @@ class _AnimePosterCardState extends State<AnimePosterCard> {
         ),
       ),
     );
+  }
+
+  bool get _hasEpisodeProgress {
+    final counts = widget.episodeCounts;
+    return counts != null && counts.hasEpisodes;
   }
 
   Widget _buildPoster(BuildContext context) {
@@ -125,7 +179,16 @@ class _AnimePosterCardState extends State<AnimePosterCard> {
 
     final folderMissing =
         widget.folderAvailability == FolderAvailability.missing;
+    final counts = widget.episodeCounts;
     final badges = <Widget>[
+      if (counts != null && counts.hasEpisodes)
+        _StatusBadge(
+          key: ValueKey('episode-progress-chip-${anime.id}'),
+          label: '${counts.watched}/${counts.total}',
+          background: Colors.black.withValues(alpha: 0.7),
+          foreground: Colors.white,
+          tooltip: '${counts.watched} of ${counts.total} episodes watched',
+        ),
       // A missing folder must never be labelled "No episodes": the cached
       // zero came from an older scan and the folder is currently unavailable.
       if (anime.videoCount == 0 && !folderMissing)
@@ -192,10 +255,16 @@ class _AnimePosterCardState extends State<AnimePosterCard> {
 
   Widget _buildTopRightControls(BuildContext context) {
     final anime = widget.anime;
+    final showStatusDot = anime.watchStatus != WatchStatusValues.none;
+    final showMenu =
+        widget.showMenu && (widget.onEdit != null || widget.onDelete != null);
+    if (!showStatusDot && !showMenu) {
+      return const SizedBox.shrink();
+    }
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (anime.watchStatus != WatchStatusValues.none)
+        if (showStatusDot)
           Tooltip(
             message: watchStatusLabel(anime.watchStatus),
             child: Container(
@@ -209,41 +278,43 @@ class _AnimePosterCardState extends State<AnimePosterCard> {
               ),
             ),
           ),
-        if (anime.watchStatus != WatchStatusValues.none)
-          const SizedBox(width: 6),
-        Container(
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.5),
-            shape: BoxShape.circle,
+        if (showStatusDot && showMenu) const SizedBox(width: 6),
+        if (showMenu)
+          Container(
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.5),
+              shape: BoxShape.circle,
+            ),
+            child: PopupMenuButton<AnimePosterCardAction>(
+              key: ValueKey('anime-menu-${anime.id}'),
+              tooltip: 'More actions for ${anime.title}',
+              padding: EdgeInsets.zero,
+              iconSize: 18,
+              icon: const Icon(Icons.more_horiz_rounded, color: Colors.white),
+              onSelected: (action) {
+                switch (action) {
+                  case AnimePosterCardAction.edit:
+                    widget.onEdit?.call();
+                  case AnimePosterCardAction.delete:
+                    widget.onDelete?.call();
+                }
+              },
+              itemBuilder: (context) => [
+                if (widget.onEdit != null)
+                  PopupMenuItem<AnimePosterCardAction>(
+                    key: ValueKey('anime-menu-edit-${anime.id}'),
+                    value: AnimePosterCardAction.edit,
+                    child: const Text('Edit'),
+                  ),
+                if (widget.onDelete != null)
+                  PopupMenuItem<AnimePosterCardAction>(
+                    key: ValueKey('anime-menu-delete-${anime.id}'),
+                    value: AnimePosterCardAction.delete,
+                    child: const Text('Delete'),
+                  ),
+              ],
+            ),
           ),
-          child: PopupMenuButton<AnimePosterCardAction>(
-            key: ValueKey('anime-menu-${anime.id}'),
-            tooltip: 'More actions for ${anime.title}',
-            padding: EdgeInsets.zero,
-            iconSize: 18,
-            icon: const Icon(Icons.more_horiz_rounded, color: Colors.white),
-            onSelected: (action) {
-              switch (action) {
-                case AnimePosterCardAction.edit:
-                  widget.onEdit();
-                case AnimePosterCardAction.delete:
-                  widget.onDelete();
-              }
-            },
-            itemBuilder: (context) => [
-              PopupMenuItem<AnimePosterCardAction>(
-                key: ValueKey('anime-menu-edit-${anime.id}'),
-                value: AnimePosterCardAction.edit,
-                child: const Text('Edit'),
-              ),
-              PopupMenuItem<AnimePosterCardAction>(
-                key: ValueKey('anime-menu-delete-${anime.id}'),
-                value: AnimePosterCardAction.delete,
-                child: const Text('Delete'),
-              ),
-            ],
-          ),
-        ),
       ],
     );
   }
@@ -289,8 +360,15 @@ class _AnimePosterCardState extends State<AnimePosterCard> {
     if (anime.isFavorite) {
       parts.add('Favourite');
     }
+    if (widget.selected) {
+      parts.add('Selected');
+    }
     if (anime.watchStatus != WatchStatusValues.none) {
       parts.add(watchStatusLabel(anime.watchStatus));
+    }
+    final counts = widget.episodeCounts;
+    if (counts != null && counts.hasEpisodes) {
+      parts.add('${counts.watched} of ${counts.total} episodes watched');
     }
     if (anime.videoCount == 0 && !folderMissing) {
       parts.add('No episodes');
@@ -299,6 +377,64 @@ class _AnimePosterCardState extends State<AnimePosterCard> {
       parts.add('Folder missing');
     }
     return parts.join('. ');
+  }
+}
+
+class _PosterProgressBar extends StatelessWidget {
+  const _PosterProgressBar({super.key, required this.fraction});
+
+  /// Watched share of the episodes in the range 0.0 to 1.0.
+  final double fraction;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 3,
+      child: ColoredBox(
+        color: Colors.black.withValues(alpha: 0.45),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: FractionallySizedBox(
+            widthFactor: fraction.clamp(0.0, 1.0).toDouble(),
+            heightFactor: 1,
+            child: ColoredBox(color: Theme.of(context).colorScheme.primary),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SelectionCheckbox extends StatelessWidget {
+  const _SelectionCheckbox({
+    required this.animeId,
+    required this.selected,
+    this.onChanged,
+  });
+
+  final int animeId;
+  final bool selected;
+  final VoidCallback? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Material(
+      color: Colors.black.withValues(alpha: 0.55),
+      shape: const CircleBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: Checkbox(
+        key: ValueKey('home-card-checkbox-$animeId'),
+        value: selected,
+        onChanged: onChanged == null ? null : (_) => onChanged?.call(),
+        activeColor: colorScheme.primary,
+        checkColor: colorScheme.onPrimary,
+        side: const BorderSide(color: Colors.white, width: 1.5),
+        visualDensity: VisualDensity.compact,
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        semanticLabel: selected ? 'Deselect anime' : 'Select anime',
+      ),
+    );
   }
 }
 

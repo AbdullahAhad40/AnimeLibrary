@@ -8,7 +8,10 @@ import 'package:anime_library/data/db/database.dart';
 import 'package:anime_library/data/db/tables.dart';
 import 'package:anime_library/data/repositories/anime_repository.dart';
 import 'package:anime_library/data/repositories/category_repository.dart';
+import 'package:anime_library/data/repositories/episode_repository.dart';
 import 'package:anime_library/data/repositories/repository_exceptions.dart';
+import 'package:anime_library/data/repositories/settings_repository.dart';
+import 'package:anime_library/data/services/episode_models.dart';
 import 'package:anime_library/data/services/folder_scan_service.dart';
 import 'package:anime_library/data/services/folder_status_service.dart';
 import 'package:anime_library/data/services/thumbnail_storage_service.dart';
@@ -343,6 +346,38 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets('skips the opening scan when scan on open is disabled', (
+    tester,
+  ) async {
+    await setView(tester);
+    final db = createTestDatabase();
+    await SettingsRepository(db).setScanOnOpen(false);
+    final anime = await insertAnime(db, fixture, title: 'Manual Scan');
+    final scanFake = FakeFolderScanService(
+      defaultResult: const FolderScanResult.scanned(2),
+    );
+    await pumpTestApp(
+      tester,
+      database: db,
+      storagePaths: fixture.storagePaths,
+      folderStatusService: StaticFolderStatusService(),
+      folderScanService: scanFake,
+    );
+    await openDetail(tester, anime.id);
+
+    expect(scanFake.callCount, 0);
+    expect(find.byKey(const Key('detail-not-scanned')), findsOneWidget);
+
+    // The manual Re-scan button still works.
+    await tester.ensureVisible(find.byKey(const Key('rescan-button')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('rescan-button')));
+    await tester.pumpAndSettle();
+    expect(scanFake.callCount, 1);
+    expect(textOf(tester, const Key('detail-episode-count')), '2 episodes');
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('shows the empty folder result for a completed zero-count scan', (
     tester,
@@ -1433,20 +1468,91 @@ void main() {
     await openDetail(tester, anime.id);
     expect(tester.takeException(), isNull);
 
+    expect(find.byKey(const Key('detail-info-pane')), findsOneWidget);
+    expect(find.byKey(const Key('detail-episodes-pane')), findsOneWidget);
+    expect(find.byKey(const Key('detail-narrow-scroll')), findsNothing);
+    final wideInfo = tester.getRect(find.byKey(const Key('detail-info-pane')));
+    final wideEpisodes = tester.getRect(
+      find.byKey(const Key('detail-episodes-pane')),
+    );
+    expect(wideInfo.right, lessThanOrEqualTo(wideEpisodes.left));
     final widePoster = tester.getRect(find.byKey(const Key('detail-poster')));
     final wideTitle = tester.getRect(find.byKey(const Key('detail-title')));
-    expect(widePoster.width, 260);
+    expect(widePoster.width, 180);
     expect(wideTitle.left, greaterThanOrEqualTo(widePoster.right));
 
     tester.view.physicalSize = const Size(600, 1000);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
+    expect(find.byKey(const Key('detail-narrow-scroll')), findsOneWidget);
+    expect(find.byKey(const Key('detail-info-pane')), findsNothing);
+    expect(find.byKey(const Key('detail-episodes-pane')), findsNothing);
     final narrowPoster = tester.getRect(find.byKey(const Key('detail-poster')));
     final narrowTitle = tester.getRect(find.byKey(const Key('detail-title')));
-    expect(narrowPoster.width, 220);
-    expect(narrowTitle.top, greaterThanOrEqualTo(narrowPoster.bottom));
-    expect(narrowTitle.left, lessThanOrEqualTo(narrowPoster.left));
+    expect(narrowPoster.width, 180);
+    expect(narrowTitle.left, greaterThanOrEqualTo(narrowPoster.right));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('updates the episode progress label live from episode rows', (
+    tester,
+  ) async {
+    await setView(tester);
+    final db = createTestDatabase();
+    final folder = fixture.createAnimeFolder('Tracked Show');
+    final anime = await insertAnime(
+      db,
+      fixture,
+      title: 'Tracked Show',
+      folderPath: folder.path,
+      episodeCurrent: 1,
+      episodeTotal: 9,
+    );
+    final episodes = EpisodeRepository(db);
+    await episodes.applyScanResult(
+      animeId: anime.id,
+      expectedFolderPath: anime.folderPath,
+      files: [
+        for (final name in const ['ep01.mp4', 'ep02.mp4', 'ep03.mp4'])
+          ScannedEpisodeFile(
+            relPath: name,
+            fileName: name,
+            fileSize: 10,
+            groupKey: '',
+          ),
+      ],
+      scannedAt: DateTime.utc(2026, 6, 1),
+    );
+    final rows = await episodes.getOrderedEpisodes(anime.id);
+    await pumpTestApp(
+      tester,
+      database: db,
+      storagePaths: fixture.storagePaths,
+      folderStatusService: StaticFolderStatusService(),
+      folderScanService: FakeFolderScanService(
+        defaultResult: const FolderScanResult.unknown(),
+      ),
+    );
+    await openDetail(tester, anime.id);
+
+    // Episode rows replace the legacy counters in the header label.
+    expect(
+      textOf(tester, const Key('detail-episode-progress')),
+      '0 of 3 watched',
+    );
+
+    await episodes.setEpisodeWatched(
+      animeId: anime.id,
+      episodeId: rows.first.id,
+      watched: true,
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      textOf(tester, const Key('detail-episode-progress')),
+      '1 of 3 watched',
+    );
     await tester.pumpWidget(const SizedBox());
   });
 }

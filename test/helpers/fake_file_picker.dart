@@ -4,12 +4,16 @@ import 'package:anime_library/core/services/file_picker_service.dart';
 class FakeAnimeFilePicker implements AnimeFilePicker {
   final List<String?> directoryResults = [];
   final List<String?> imageResults = [];
+  final List<String?> zipResults = [];
   Object? directoryError;
   Object? imageError;
+  Object? zipError;
   String? lastDirectoryInitial;
   String? lastImageInitial;
+  String? lastZipInitial;
   int directoryCallCount = 0;
   int imageCallCount = 0;
+  int zipCallCount = 0;
 
   @override
   Future<String?> pickDirectory({
@@ -41,5 +45,18 @@ class FakeAnimeFilePicker implements AnimeFilePicker {
       return null;
     }
     return imageResults.removeAt(0);
+  }
+
+  @override
+  Future<String?> pickZipFile({String? title, String? initialDirectory}) async {
+    zipCallCount++;
+    lastZipInitial = initialDirectory;
+    if (zipError != null) {
+      throw zipError!;
+    }
+    if (zipResults.isEmpty) {
+      return null;
+    }
+    return zipResults.removeAt(0);
   }
 }

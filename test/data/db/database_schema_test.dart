@@ -47,13 +47,13 @@ void main() {
   }
 
   test(
-    'creates schema version 1 with all tables and foreign keys enabled',
+    'creates schema version 3 with all tables and foreign keys enabled',
     () async {
       await db.ensureInitialized();
 
-      expect(db.schemaVersion, 1);
+      expect(db.schemaVersion, 3);
       final version = await db.customSelect('PRAGMA user_version').getSingle();
-      expect(version.data['user_version'], 1);
+      expect(version.data['user_version'], 3);
       final foreignKeys = await db
           .customSelect('PRAGMA foreign_keys')
           .getSingle();
@@ -70,6 +70,8 @@ void main() {
         'anime_category',
         'home_tab',
         'anime_home_tab',
+        'episode',
+        'episode_group',
         'setting',
       });
     },
@@ -117,6 +119,7 @@ void main() {
         contains('"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT'),
         contains('"name" TEXT NOT NULL UNIQUE COLLATE NOCASE'),
         contains('"sort_order" INTEGER NOT NULL DEFAULT 0'),
+        contains('"is_default" INTEGER NOT NULL DEFAULT 0'),
       ),
     );
     expect(
@@ -151,6 +154,54 @@ void main() {
         contains('PRIMARY KEY ("key")'),
       ),
     );
+
+    final episodeSql = schema['table:episode']!;
+    expect(
+      episodeSql,
+      allOf(<Matcher>[
+        contains('"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT'),
+        contains(
+          '"anime_id" INTEGER NOT NULL REFERENCES anime (id) ON DELETE CASCADE',
+        ),
+        contains('"group_key" TEXT NOT NULL DEFAULT \'\''),
+        contains('"rel_path" TEXT NOT NULL'),
+        contains('"file_name" TEXT NOT NULL'),
+        contains('"file_size" INTEGER NOT NULL DEFAULT 0'),
+        contains('"episode_number" REAL NULL'),
+        contains('"sort_index" INTEGER NOT NULL DEFAULT 0'),
+        contains('"is_extra" INTEGER NOT NULL DEFAULT 0'),
+        contains('"duration_ms" INTEGER NULL'),
+        contains('"position_ms" INTEGER NOT NULL DEFAULT 0'),
+        contains('"is_watched" INTEGER NOT NULL DEFAULT 0'),
+        contains('"last_played_at" TEXT NULL'),
+        contains('"is_missing" INTEGER NOT NULL DEFAULT 0'),
+        contains('"created_at" TEXT NOT NULL'),
+        contains('UNIQUE ("anime_id", "rel_path")'),
+      ]),
+    );
+    expect(
+      schema['table:episode_group'],
+      allOf(
+        contains(
+          '"anime_id" INTEGER NOT NULL REFERENCES anime (id) ON DELETE CASCADE',
+        ),
+        contains('"group_key" TEXT NOT NULL'),
+        contains('"display_name" TEXT NULL'),
+        contains('"sort_order" INTEGER NOT NULL DEFAULT 0'),
+        contains('PRIMARY KEY ("anime_id", "group_key")'),
+      ),
+    );
+  });
+
+  test('fresh database seeds the Default Home collection', () async {
+    await db.ensureInitialized();
+
+    final tabs = await db.select(db.homeTabTable).get();
+    expect(tabs, hasLength(1));
+    expect(tabs.single.name, 'Default');
+    expect(tabs.single.sortOrder, 0);
+    expect(tabs.single.isDefault, isTrue);
+    expect(await db.select(db.animeHomeTabTable).get(), isEmpty);
   });
 
   test('creates the title and favourite indexes', () async {
@@ -164,6 +215,14 @@ void main() {
     expect(
       schema['index:idx_anime_favorite'],
       'CREATE INDEX idx_anime_favorite ON anime (is_favorite)',
+    );
+    expect(
+      schema['index:idx_episode_anime'],
+      'CREATE INDEX idx_episode_anime ON episode (anime_id, group_key, sort_index)',
+    );
+    expect(
+      schema['index:idx_episode_last_played'],
+      'CREATE INDEX idx_episode_last_played ON episode (last_played_at DESC)',
     );
   });
 
@@ -316,6 +375,90 @@ void main() {
     expect(await db.select(db.animeCategoryTable).get(), isEmpty);
     expect(await db.select(db.animeHomeTabTable).get(), isEmpty);
     expect(await db.select(db.categoryTable).get(), hasLength(1));
-    expect(await db.select(db.homeTabTable).get(), hasLength(1));
+    final remainingTabs = await db.select(db.homeTabTable).get();
+    expect(remainingTabs, hasLength(2));
+    expect(
+      remainingTabs.map((tab) => tab.name),
+      containsAll(<String>['Default', 'Favourites']),
+    );
   });
+
+  test(
+    'enforces episode uniqueness and cascades episode rows on delete',
+    () async {
+      final animeId = await insertAnime();
+      final now = DateTime.now().toUtc();
+      final episodeId = await db
+          .into(db.episodeTable)
+          .insert(
+            EpisodeTableCompanion.insert(
+              animeId: animeId,
+              relPath: 'Season 1/episode01.mp4',
+              fileName: 'episode01.mp4',
+              createdAt: now,
+            ),
+          );
+      await db
+          .into(db.episodeTable)
+          .insert(
+            EpisodeTableCompanion.insert(
+              animeId: animeId,
+              relPath: 'Season 1/episode02.mp4',
+              fileName: 'episode02.mp4',
+              createdAt: now,
+            ),
+          );
+      await expectLater(
+        db
+            .into(db.episodeTable)
+            .insert(
+              EpisodeTableCompanion.insert(
+                animeId: animeId,
+                relPath: 'Season 1/episode01.mp4',
+                fileName: 'episode01.mp4',
+                createdAt: now,
+              ),
+            ),
+        throwsA(isA<SqliteException>()),
+      );
+      await expectLater(
+        db
+            .into(db.episodeTable)
+            .insert(
+              EpisodeTableCompanion.insert(
+                animeId: 9999,
+                relPath: 'x.mp4',
+                fileName: 'x.mp4',
+                createdAt: now,
+              ),
+            ),
+        throwsA(isA<SqliteException>()),
+      );
+      await db
+          .into(db.episodeGroupTable)
+          .insert(
+            EpisodeGroupTableCompanion.insert(
+              animeId: animeId,
+              groupKey: 'Season 1',
+            ),
+          );
+
+      final loaded = await (db.select(
+        db.episodeTable,
+      )..where((table) => table.id.equals(episodeId))).getSingle();
+      expect(loaded.groupKey, '');
+      expect(loaded.isExtra, isFalse);
+      expect(loaded.positionMs, 0);
+      expect(loaded.isWatched, isFalse);
+      expect(loaded.isMissing, isFalse);
+      expect(loaded.episodeNumber, isNull);
+
+      await (db.delete(
+        db.animeTable,
+      )..where((table) => table.id.equals(animeId))).go();
+
+      expect(await db.select(db.episodeTable).get(), isEmpty);
+      expect(await db.select(db.episodeGroupTable).get(), isEmpty);
+    },
+  );
 }

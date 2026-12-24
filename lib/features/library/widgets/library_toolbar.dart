@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/library_sort.dart';
+import '../../../core/theme/app_layout.dart';
 import '../../../data/db/database.dart' show Category;
 import '../../../data/db/tables.dart';
 import '../library_models.dart';
@@ -38,78 +39,99 @@ class LibraryToolbar extends ConsumerWidget {
         ref.watch(libraryCategoriesProvider).value ?? const <Category>[];
     final folderState = ref.watch(folderAvailabilityProvider);
 
+    final searchField = TextField(
+      key: const Key('library-search-field'),
+      controller: searchController,
+      enabled: enabled,
+      textInputAction: TextInputAction.search,
+      onChanged: (value) =>
+          ref.read(libraryFilterControllerProvider.notifier).setQuery(value),
+      decoration: InputDecoration(
+        hintText: 'Search anime',
+        prefixIcon: const Icon(Icons.search_rounded),
+        suffixIcon: filters.query.isEmpty
+            ? null
+            : IconButton(
+                key: const Key('library-search-clear'),
+                tooltip: 'Clear search',
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () {
+                  searchController.clear();
+                  ref
+                      .read(libraryFilterControllerProvider.notifier)
+                      .clearQuery();
+                },
+              ),
+        isDense: true,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    );
+    final sortButton = _SortButton(
+      sort: sort,
+      enabled: enabled,
+      onSelected: onSortSelected,
+    );
+    final filtersButton = _FiltersButton(
+      activeGroups: filters.activeFilterGroupCount,
+      enabled: enabled,
+      onPressed: onOpenFilters,
+    );
+    final refreshButton = IconButton(
+      key: const Key('library-refresh-folders'),
+      tooltip: folderState.isChecking
+          ? 'Checking folders\u2026'
+          : 'Refresh folder availability',
+      onPressed: enabled && !folderState.isChecking
+          ? () => unawaited(
+              ref.read(folderAvailabilityProvider.notifier).refresh(),
+            )
+          : null,
+      icon: Icon(
+        folderState.isChecking
+            ? Icons.hourglass_top_rounded
+            : Icons.refresh_rounded,
+      ),
+    );
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+      padding: const EdgeInsets.fromLTRB(
+        AppLayout.pagePadding,
+        AppLayout.groupGap,
+        AppLayout.pagePadding,
+        0,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              SizedBox(
-                width: 320,
-                child: TextField(
-                  key: const Key('library-search-field'),
-                  controller: searchController,
-                  enabled: enabled,
-                  textInputAction: TextInputAction.search,
-                  onChanged: (value) => ref
-                      .read(libraryFilterControllerProvider.notifier)
-                      .setQuery(value),
-                  decoration: InputDecoration(
-                    hintText: 'Search anime',
-                    prefixIcon: const Icon(Icons.search_rounded),
-                    suffixIcon: filters.query.isEmpty
-                        ? null
-                        : IconButton(
-                            key: const Key('library-search-clear'),
-                            tooltip: 'Clear search',
-                            icon: const Icon(Icons.close_rounded),
-                            onPressed: () {
-                              searchController.clear();
-                              ref
-                                  .read(
-                                    libraryFilterControllerProvider.notifier,
-                                  )
-                                  .clearQuery();
-                            },
-                          ),
-                    isDense: true,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth < AppLayout.narrowBreakpoint) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    searchField,
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [sortButton, filtersButton, refreshButton],
                     ),
-                  ),
-                ),
-              ),
-              _SortButton(
-                sort: sort,
-                enabled: enabled,
-                onSelected: onSortSelected,
-              ),
-              _FiltersButton(
-                activeGroups: filters.activeFilterGroupCount,
-                enabled: enabled,
-                onPressed: onOpenFilters,
-              ),
-              IconButton(
-                key: const Key('library-refresh-folders'),
-                tooltip: folderState.isChecking
-                    ? 'Checking folders\u2026'
-                    : 'Refresh folder availability',
-                onPressed: enabled && !folderState.isChecking
-                    ? () => unawaited(
-                        ref.read(folderAvailabilityProvider.notifier).refresh(),
-                      )
-                    : null,
-                icon: Icon(
-                  folderState.isChecking
-                      ? Icons.hourglass_top_rounded
-                      : Icons.refresh_rounded,
-                ),
-              ),
-            ],
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: searchField),
+                  const SizedBox(width: 12),
+                  sortButton,
+                  const SizedBox(width: 8),
+                  filtersButton,
+                  const SizedBox(width: 4),
+                  refreshButton,
+                ],
+              );
+            },
           ),
           const SizedBox(height: 10),
           Wrap(

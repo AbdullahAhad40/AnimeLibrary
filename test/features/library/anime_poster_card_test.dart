@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:anime_library/core/theme/app_theme.dart';
 import 'package:anime_library/data/db/database.dart';
 import 'package:anime_library/data/db/tables.dart';
+import 'package:anime_library/data/services/episode_models.dart';
 import 'package:anime_library/data/services/folder_status_service.dart';
 import 'package:anime_library/shared/widgets/anime_poster_card.dart';
 import 'package:flutter/gestures.dart';
@@ -62,6 +63,7 @@ AnimePosterCard buildCard({
   AnimeRecord? anime,
   String? posterPath,
   FolderAvailability? folderAvailability,
+  EpisodeCounts? episodeCounts,
   VoidCallback? onOpen,
   VoidCallback? onEdit,
   VoidCallback? onDelete,
@@ -72,6 +74,7 @@ AnimePosterCard buildCard({
     anime: record,
     posterPath: posterPath,
     folderAvailability: folderAvailability,
+    episodeCounts: episodeCounts,
     onOpen: onOpen ?? () {},
     onEdit: onEdit ?? () {},
     onDelete: onDelete ?? () {},
@@ -197,6 +200,57 @@ void main() {
       find.byTooltip('Folder not found: C:\\anime\\frieren'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('shows the watched/total progress chip and bottom bar', (
+    tester,
+  ) async {
+    await pumpCard(
+      tester,
+      buildCard(
+        anime: testAnime(videoCount: 25),
+        episodeCounts: const EpisodeCounts(watched: 12, total: 25),
+      ),
+    );
+
+    expect(
+      find.byKey(const ValueKey('episode-progress-chip-1')),
+      findsOneWidget,
+    );
+    expect(find.text('12/25'), findsOneWidget);
+    expect(find.byTooltip('12 of 25 episodes watched'), findsOneWidget);
+    final bar = find.byKey(const ValueKey('episode-progress-bar-1'));
+    expect(bar, findsOneWidget);
+    expect(
+      tester
+          .widget<FractionallySizedBox>(
+            find.descendant(
+              of: bar,
+              matching: find.byType(FractionallySizedBox),
+            ),
+          )
+          .widthFactor,
+      closeTo(12 / 25, 0.0001),
+    );
+  });
+
+  testWidgets('hides the progress chip and bar when there are no episodes', (
+    tester,
+  ) async {
+    await pumpCard(
+      tester,
+      buildCard(
+        anime: testAnime(videoCount: 0),
+        episodeCounts: EpisodeCounts.empty,
+      ),
+    );
+    expect(find.byKey(const ValueKey('episode-progress-chip-1')), findsNothing);
+    expect(find.byKey(const ValueKey('episode-progress-bar-1')), findsNothing);
+
+    // Also hidden while the counts stream has not delivered data yet.
+    await pumpCard(tester, buildCard(anime: testAnime(videoCount: 3)));
+    expect(find.byKey(const ValueKey('episode-progress-chip-1')), findsNothing);
+    expect(find.byKey(const ValueKey('episode-progress-bar-1')), findsNothing);
   });
 
   testWidgets('keeps No episodes when the folder state is unknown', (

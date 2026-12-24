@@ -7,7 +7,9 @@ import 'core/router/app_router.dart';
 import 'core/storage/storage_paths.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_controller.dart';
+import 'core/theme/windows_accent_color.dart';
 import 'data/repositories/repository_exceptions.dart';
+import 'features/settings/app_settings_provider.dart';
 
 /// Root widget of the Anime Library application.
 class AnimeLibraryApp extends ConsumerWidget {
@@ -26,14 +28,21 @@ class AnimeLibraryApp extends ConsumerWidget {
         home: _StartupErrorScreen(message: _startupErrorMessage(error)),
         themeMode: ThemeMode.system,
       ),
-      data: (_) {
+      data: (boot) {
         final themeMode = ref.watch(themeModeControllerProvider);
         final router = ref.watch(routerProvider);
+        final settings = ref.watch(appSettingsProvider);
+        final useWindowsAccent =
+            settings.value?.useWindowsAccent ?? boot.initialUseWindowsAccent;
+        final accentColor = useWindowsAccent
+            ? ref.watch(windowsAccentColorProvider)
+            : null;
+        final seedColor = accentColor ?? AppTheme.seedColor;
         return MaterialApp.router(
           title: 'Anime Library',
           debugShowCheckedModeBanner: false,
-          theme: AppTheme.light(),
-          darkTheme: AppTheme.dark(),
+          theme: AppTheme.light(seedColor: seedColor),
+          darkTheme: AppTheme.dark(seedColor: seedColor),
           themeMode: themeMode,
           routerConfig: router,
         );

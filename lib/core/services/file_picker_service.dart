@@ -16,6 +16,10 @@ abstract interface class AnimeFilePicker {
   /// Prompts for a single image file and returns its path, or `null` when the
   /// user cancels.
   Future<String?> pickImageFile({String? title, String? initialDirectory});
+
+  /// Prompts for a single `.zip` backup file and returns its path, or `null`
+  /// when the user cancels.
+  Future<String?> pickZipFile({String? title, String? initialDirectory});
 }
 
 /// Windows folder/image picker backed by the native `IFileOpenDialog` COM
@@ -49,12 +53,28 @@ class WindowsAnimeFilePicker implements AnimeFilePicker {
       ),
     );
   }
+
+  @override
+  Future<String?> pickZipFile({String? title, String? initialDirectory}) {
+    final dialogTitle = title ?? 'Select Backup';
+    return Isolate.run(
+      () => _showOpenDialog(
+        selectFolder: false,
+        title: dialogTitle,
+        initialDirectory: initialDirectory,
+        filterName: 'Anime Library backups (*.zip)',
+        filterSpec: '*.zip',
+      ),
+    );
+  }
 }
 
 String? _showOpenDialog({
   required bool selectFolder,
   required String title,
   String? initialDirectory,
+  String? filterName,
+  String? filterSpec,
 }) {
   final hr = CoInitializeEx(COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
   if (hr.isError) {
@@ -79,8 +99,10 @@ String? _showOpenDialog({
       if (!selectFolder) {
         final specs = arena<COMDLG_FILTERSPEC>(1);
         specs[0]
-          ..pszName = arena.pwstr('Images (*.jpg,*.jpeg,*.png,*.webp)')
-          ..pszSpec = arena.pwstr('*.jpg;*.jpeg;*.png;*.webp');
+          ..pszName = arena.pwstr(
+            filterName ?? 'Images (*.jpg,*.jpeg,*.png,*.webp)',
+          )
+          ..pszSpec = arena.pwstr(filterSpec ?? '*.jpg;*.jpeg;*.png;*.webp');
         dialog.setFileTypes(1, specs);
       }
 

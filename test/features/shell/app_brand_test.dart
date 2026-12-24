@@ -1,4 +1,6 @@
 import 'package:anime_library/features/home/home_page.dart';
+import 'package:anime_library/features/more/about_page.dart';
+import 'package:anime_library/features/more/more_page.dart';
 import 'package:anime_library/features/settings/settings_page.dart';
 import 'package:anime_library/shared/widgets/app_brand_mark.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,12 +15,12 @@ Finder railLabel(String label) {
   );
 }
 
-Future<void> openSettings(WidgetTester tester) async {
-  await tester.tap(railLabel('Settings'));
+Future<void> openMore(WidgetTester tester) async {
+  await tester.tap(railLabel('More'));
   await tester.pumpAndSettle();
 }
 
-Image settingsLogo(WidgetTester tester) {
+Image fullLogoImage(WidgetTester tester) {
   return tester.widget<Image>(
     find.descendant(of: find.byType(AppFullLogo), matching: find.byType(Image)),
   );
@@ -68,7 +70,7 @@ void main() {
     expect(image.semanticLabel, 'Anime Library');
   });
 
-  testWidgets('moves the full logo from Home to Settings at width 280', (
+  testWidgets('moves the full logo from Home to More at width 140', (
     tester,
   ) async {
     await pumpTestApp(tester);
@@ -83,52 +85,83 @@ void main() {
     );
     expect(railBrandText, findsNothing);
 
-    await openSettings(tester);
-    expect(find.byType(SettingsPage), findsOneWidget);
+    await openMore(tester);
+    expect(find.byType(MorePage), findsOneWidget);
     expect(find.byType(AppFullLogo), findsOneWidget);
+    expect(find.byKey(const Key('more-logo')), findsOneWidget);
 
-    final logo = settingsLogo(tester);
+    final logo = fullLogoImage(tester);
     expect((logo.image as AssetImage).assetName, AppBrandMark.logoAsset);
-    expect(logo.width, 280);
+    expect(logo.width, 140);
 
     await tester.tap(find.byTooltip('Expand navigation'));
     await tester.pumpAndSettle();
     expect(railBrandText, findsOneWidget);
     expect(find.byType(AppFullLogo), findsOneWidget);
-    expect(settingsLogo(tester).width, 280);
+    expect(fullLogoImage(tester).width, 140);
 
     await tester.tap(find.byTooltip('Collapse navigation'));
     await tester.pumpAndSettle();
     expect(railBrandText, findsNothing);
-    expect(settingsLogo(tester).width, 280);
+    expect(fullLogoImage(tester).width, 140);
+
+    // Settings no longer carries the logo.
+    await tester.tap(find.byKey(const Key('more-row-settings')));
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsPage), findsOneWidget);
+    expect(find.byType(AppFullLogo), findsNothing);
   });
 
-  testWidgets('Settings keeps the full logo in both themes', (tester) async {
+  testWidgets('More header keeps the full logo in both themes', (tester) async {
     await pumpTestApp(tester);
-    await openSettings(tester);
+    await openMore(tester);
 
     expect(
-      Theme.of(tester.element(find.byType(SettingsPage))).brightness,
+      Theme.of(tester.element(find.byType(MorePage))).brightness,
       Brightness.light,
     );
     expect(find.byType(AppFullLogo), findsOneWidget);
-    expect(settingsLogo(tester).width, 280);
+    expect(fullLogoImage(tester).width, 140);
 
+    await tester.tap(find.byKey(const Key('more-row-settings')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Dark'));
     await tester.pumpAndSettle();
     expect(
       Theme.of(tester.element(find.byType(SettingsPage))).brightness,
       Brightness.dark,
     );
-    expect(find.byType(AppFullLogo), findsOneWidget);
-    expect(settingsLogo(tester).width, 280);
-
-    await tester.tap(find.text('Light'));
+    await tester.pageBack();
     await tester.pumpAndSettle();
     expect(
-      Theme.of(tester.element(find.byType(SettingsPage))).brightness,
+      Theme.of(tester.element(find.byType(MorePage))).brightness,
+      Brightness.dark,
+    );
+    expect(find.byType(AppFullLogo), findsOneWidget);
+    expect(fullLogoImage(tester).width, 140);
+
+    await tester.tap(find.byKey(const Key('more-row-settings')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Light'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(
+      Theme.of(tester.element(find.byType(MorePage))).brightness,
       Brightness.light,
     );
     expect(find.byType(AppFullLogo), findsOneWidget);
+  });
+
+  testWidgets('About shows the full logo at width 180', (tester) async {
+    await pumpTestApp(tester);
+    await openMore(tester);
+
+    await tester.tap(find.byKey(const Key('more-row-about')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AboutPage), findsOneWidget);
+    expect(find.byType(AppFullLogo), findsOneWidget);
+    expect(fullLogoImage(tester).width, 180);
   });
 }

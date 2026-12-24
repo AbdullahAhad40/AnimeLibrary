@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart'
+    show HardwareKeyboard, KeyDownEvent, KeyRepeatEvent, LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderException;
 import 'package:go_router/go_router.dart';
@@ -12,15 +14,23 @@ import '../../core/services/explorer_service.dart';
 import '../../core/services/file_picker_service.dart';
 import '../../core/storage/storage_paths.dart';
 import '../../core/storage/storage_paths_provider.dart';
+import '../../core/theme/app_layout.dart';
 import '../../core/theme/app_theme_extensions.dart';
-import '../../data/db/database.dart' show AnimeRecord, Category;
+import '../../data/db/database.dart' show AnimeRecord, Category, EpisodeRecord;
 import '../../data/repositories/anime_repository.dart';
+import '../../data/repositories/episode_repository.dart';
 import '../../data/repositories/repository_exceptions.dart';
 import '../../data/services/anime_management_service.dart';
+import '../../data/services/app_settings.dart';
+import '../../data/services/episode_models.dart';
 import '../../data/services/folder_status_service.dart';
 import '../library/library_models.dart';
 import '../library/library_providers.dart';
 import '../scanning/anime_scan_controller.dart';
+import '../settings/app_settings_provider.dart';
+import 'episode_list_controller.dart';
+import 'episode_providers.dart';
+import 'widgets/episode_section.dart';
 import '../../shared/widgets/anime_poster_image.dart';
 import '../../shared/widgets/delete_anime_dialog.dart';
 import '../../shared/widgets/empty_state.dart';
@@ -46,6 +56,48 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
   int _lastScanErrorRevision = 0;
   bool _isTogglingFavorite = false;
   bool _isDeleting = false;
+  EpisodeListController? _episodeController;
+  final ScrollController _infoScrollController = ScrollController();
+  final ScrollController _episodeScrollController = ScrollController();
+  final ScrollController _narrowScrollController = ScrollController();
+
+  static const double _wideInfoPaneWidth = 408;
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_handleGlobalKey);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleGlobalKey);
+    _infoScrollController.dispose();
+    _episodeScrollController.dispose();
+    _narrowScrollController.dispose();
+    super.dispose();
+  }
+
+  /// Esc leaves episode selection mode; Ctrl+A selects all visible episodes.
+  bool _handleGlobalKey(KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return false;
+    }
+    final controller = _episodeController;
+    if (controller == null || !controller.selectionActive) {
+      return false;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      controller.clearSelection();
+      return true;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.keyA &&
+        HardwareKeyboard.instance.isControlPressed) {
+      controller.selectAll();
+      return true;
+    }
+    return false;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -73,14 +125,24 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
 
     final animeId = widget.animeId;
     if (animeId == null) {
+      _episodeController = null;
       return _buildNotFound();
     }
+    final episodeController = ref.watch(episodeListControllerProvider(animeId));
+    _episodeController = episodeController;
 
     final entriesAsync = ref.watch(libraryEntriesProvider);
     final categoriesAsync = ref.watch(libraryCategoriesProvider);
     final scanSnapshots = ref.watch(animeScanControllerProvider);
-    final folderState = ref.watch(folderAvailabilityProvider);
+    final appSettings = ref.watch(appSettingsProvider).value;
+    final checkFolders =
+        appSettings?.checkFoldersAtStartup ??
+        AppSettingsDefaults.checkFoldersAtStartup;
+    final folderState = checkFolders
+        ? ref.watch(folderAvailabilityProvider)
+        : const FolderAvailabilityState();
     final storagePaths = ref.watch(storagePathsProvider);
+    final episodeCounts = ref.watch(episodeCountsProvider).value;
 
     final entries = entriesAsync.value;
     if (entries == null) {
@@ -114,16 +176,7 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
 
     if (!_requestedInitialScan) {
       _requestedInitialScan = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) {
-          return;
-        }
-        unawaited(
-          ref
-              .read(animeScanControllerProvider.notifier)
-              .requestScan(animeId: anime.id, folderPath: anime.folderPath),
-        );
-      });
+      unawaited(_requestInitialScanIfEnabled(anime.id, anime.folderPath));
     }
 
     final scanPhase = snapshot?.phase;
@@ -132,109 +185,467 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
         availability == FolderAvailability.missing ||
         scanPhase == AnimeScanPhase.missing;
 
-    return Scaffold(
-      appBar: AppBar(
-        leading: BackButton(
-          key: const Key('detail-back-button'),
-          onPressed: _goBack,
-        ),
-        title: Text(anime.title, overflow: TextOverflow.ellipsis),
-        actions: [
-          IconButton(
-            key: const Key('detail-favourite-toggle'),
-            tooltip: anime.isFavorite
-                ? 'Remove from favourites'
-                : 'Add to favourites',
-            onPressed: _isTogglingFavorite || _isDeleting
-                ? null
-                : () => _toggleFavorite(anime),
-            icon: Icon(
-              anime.isFavorite
-                  ? Icons.favorite_rounded
-                  : Icons.favorite_border_rounded,
-            ),
-          ),
-          IconButton(
-            key: const Key('detail-edit-button'),
-            tooltip: 'Edit anime',
-            onPressed: _isDeleting ? null : () => _openEdit(anime.id),
-            icon: const Icon(Icons.edit_outlined),
-          ),
-          PopupMenuButton<String>(
-            key: const Key('detail-menu'),
-            tooltip: 'More actions',
-            enabled: !_isDeleting,
-            onSelected: (value) {
-              if (value == 'delete') {
-                unawaited(_confirmDelete(anime));
+    return ListenableBuilder(
+      listenable: episodeController,
+      builder: (context, _) {
+        return Scaffold(
+          appBar: episodeController.selectionActive
+              ? _buildSelectionAppBar(episodeController)
+              : _buildDetailAppBar(anime),
+          body: LayoutBuilder(
+            builder: (context, constraints) {
+              final infoPanel = _buildInfoPanel(
+                context,
+                anime: anime,
+                posterPath: posterPath,
+                categoryNames: categoryNames,
+                snapshot: snapshot,
+                availability: availability,
+                scanning: scanning,
+                folderMissing: folderMissing,
+                episodeCounts: episodeCounts?[anime.id],
+              );
+              final episodeSection = EpisodeSection(
+                animeId: anime.id,
+                folderPath: anime.folderPath,
+                controller: episodeController,
+                onPlayEpisode: _playEpisode,
+              );
+              final bottomSpacer = SliverToBoxAdapter(
+                child: SizedBox(
+                  height: episodeController.selectionActive ? 96 : 32,
+                ),
+              );
+              final isWide = constraints.maxWidth >= AppLayout.wideBreakpoint;
+              if (isWide) {
+                return Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: AppLayout.maxDetailWidth,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(
+                          width: _wideInfoPaneWidth,
+                          child: Scrollbar(
+                            controller: _infoScrollController,
+                            thumbVisibility: true,
+                            child: SingleChildScrollView(
+                              key: const Key('detail-info-pane'),
+                              controller: _infoScrollController,
+                              padding: const EdgeInsets.fromLTRB(
+                                24,
+                                24,
+                                16,
+                                32,
+                              ),
+                              child: infoPanel,
+                            ),
+                          ),
+                        ),
+                        const VerticalDivider(width: 1),
+                        Expanded(
+                          child: Scrollbar(
+                            controller: _episodeScrollController,
+                            thumbVisibility: true,
+                            child: CustomScrollView(
+                              key: const Key('detail-episodes-pane'),
+                              controller: _episodeScrollController,
+                              slivers: [episodeSection, bottomSpacer],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
               }
+              return Scrollbar(
+                controller: _narrowScrollController,
+                thumbVisibility: true,
+                child: CustomScrollView(
+                  key: const Key('detail-narrow-scroll'),
+                  controller: _narrowScrollController,
+                  slivers: [
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+                      sliver: SliverToBoxAdapter(
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              maxWidth: AppLayout.maxDetailWidth,
+                            ),
+                            child: infoPanel,
+                          ),
+                        ),
+                      ),
+                    ),
+                    episodeSection,
+                    bottomSpacer,
+                  ],
+                ),
+              );
             },
-            itemBuilder: (context) => const [
-              PopupMenuItem<String>(
-                key: Key('detail-delete-button'),
-                value: 'delete',
-                child: Text('Delete anime'),
+          ),
+          bottomNavigationBar: _buildSelectionActionBar(episodeController),
+        );
+      },
+    );
+  }
+
+  PreferredSizeWidget _buildDetailAppBar(AnimeRecord anime) {
+    return AppBar(
+      leading: BackButton(
+        key: const Key('detail-back-button'),
+        onPressed: _goBack,
+      ),
+      title: Text(anime.title, overflow: TextOverflow.ellipsis),
+      actions: [
+        IconButton(
+          key: const Key('detail-edit-button'),
+          tooltip: 'Edit anime',
+          onPressed: _isDeleting ? null : () => _openEdit(anime.id),
+          icon: const Icon(Icons.edit_outlined),
+        ),
+        PopupMenuButton<String>(
+          key: const Key('detail-menu'),
+          tooltip: 'More actions',
+          enabled: !_isDeleting,
+          onSelected: (value) {
+            if (value == 'delete') {
+              unawaited(_confirmDelete(anime));
+            }
+          },
+          itemBuilder: (context) => const [
+            PopupMenuItem<String>(
+              key: Key('detail-delete-button'),
+              value: 'delete',
+              child: Text('Delete anime'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  PreferredSizeWidget _buildSelectionAppBar(EpisodeListController controller) {
+    final hasSelectable = controller.selectableVisibleIds.isNotEmpty;
+    return AppBar(
+      leading: IconButton(
+        key: const Key('episode-selection-close'),
+        tooltip: 'Exit selection',
+        icon: const Icon(Icons.close_rounded),
+        onPressed: controller.clearSelection,
+      ),
+      title: Text(
+        '${controller.selectedCount} selected',
+        key: const Key('episode-selection-count'),
+      ),
+      actions: [
+        TextButton(
+          key: const Key('episode-select-all'),
+          onPressed: hasSelectable ? controller.selectAll : null,
+          child: const Text('Select all'),
+        ),
+        TextButton(
+          key: const Key('episode-invert-selection'),
+          onPressed: hasSelectable ? controller.invertSelection : null,
+          child: const Text('Invert'),
+        ),
+        const SizedBox(width: 8),
+      ],
+    );
+  }
+
+  Widget _buildSelectionActionBar(EpisodeListController controller) {
+    if (!controller.selectionActive) {
+      return const SizedBox.shrink();
+    }
+    final theme = Theme.of(context);
+    return Material(
+      elevation: 8,
+      color: theme.colorScheme.surfaceContainerHigh,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              FilledButton.icon(
+                key: const Key('episode-mark-watched'),
+                onPressed: () => unawaited(_bulkSetWatched(controller, true)),
+                icon: const Icon(Icons.check_rounded),
+                label: const Text('Mark watched'),
+              ),
+              OutlinedButton.icon(
+                key: const Key('episode-mark-unwatched'),
+                onPressed: () => unawaited(_bulkSetWatched(controller, false)),
+                icon: const Icon(Icons.radio_button_unchecked_rounded),
+                label: const Text('Mark unwatched'),
+              ),
+              PopupMenuButton<String>(
+                key: const Key('episode-selection-more'),
+                tooltip: 'More actions',
+                onSelected: (value) {
+                  if (value == 'previous') {
+                    unawaited(_markPreviousWatched(controller));
+                  } else if (value == 'reset') {
+                    unawaited(_resetSelectedProgress(controller));
+                  }
+                },
+                itemBuilder: (context) => [
+                  PopupMenuItem<String>(
+                    key: const Key('episode-mark-previous'),
+                    value: 'previous',
+                    enabled: controller.selectedCount == 1,
+                    child: const Text('Mark previous as watched'),
+                  ),
+                  const PopupMenuItem<String>(
+                    key: Key('episode-reset-selected-progress'),
+                    value: 'reset',
+                    child: Text('Reset progress'),
+                  ),
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: const [
+                      Icon(Icons.more_vert_rounded),
+                      SizedBox(width: 4),
+                      Text('More'),
+                    ],
+                  ),
+                ),
               ),
             ],
-          ),
-        ],
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1040),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final isWide = constraints.maxWidth >= 720;
-                final poster = _DetailPoster(
-                  anime: anime,
-                  posterPath: posterPath,
-                  width: isWide ? 260 : 220,
-                );
-                final info = _buildInfoColumn(
-                  context,
-                  anime: anime,
-                  categoryNames: categoryNames,
-                  snapshot: snapshot,
-                  availability: availability,
-                  scanning: scanning,
-                  folderMissing: folderMissing,
-                );
-                if (isWide) {
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      poster,
-                      const SizedBox(width: 28),
-                      Expanded(child: info),
-                    ],
-                  );
-                }
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Center(child: poster),
-                    const SizedBox(height: 20),
-                    info,
-                  ],
-                );
-              },
-            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildInfoColumn(
+  void _playEpisode(EpisodeRecord episode) {
+    if (episode.isMissing) {
+      return;
+    }
+    unawaited(context.push<void>(AppRoutes.player(episode.id)));
+  }
+
+  Future<void> _bulkSetWatched(
+    EpisodeListController controller,
+    bool watched,
+  ) async {
+    final animeId = widget.animeId;
+    final ids = controller.selectedIds.toList();
+    if (animeId == null || ids.isEmpty) {
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    final repository = ref.read(episodeRepositoryProvider);
+    try {
+      final settings = await ref.read(appSettingsProvider.future);
+      final result = await repository.bulkSetWatched(
+        animeId: animeId,
+        episodeIds: ids,
+        watched: watched,
+        autoUpdateStatus: settings.autoUpdateStatus,
+      );
+      controller.clearSelection();
+      if (!mounted) {
+        return;
+      }
+      if (result.changedCount == 0) {
+        _showMessengerMessage(messenger, 'No episodes were changed.');
+        return;
+      }
+      final message =
+          '${_episodeCountLabel(result.changedCount)} marked as '
+          '${watched ? 'watched' : 'unwatched'}';
+      _showMessengerWithUndo(messenger, message, () {
+        unawaited(
+          _undoBulkChange(
+            messenger,
+            repository,
+            animeId,
+            result.previousStates,
+            settings.autoUpdateStatus,
+          ),
+        );
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _showMessengerMessage(messenger, _bulkErrorMessage(error));
+    }
+  }
+
+  Future<void> _markPreviousWatched(EpisodeListController controller) async {
+    final animeId = widget.animeId;
+    final ids = controller.selectedIds;
+    if (animeId == null || ids.length != 1) {
+      return;
+    }
+    final episodeId = ids.single;
+    final messenger = ScaffoldMessenger.of(context);
+    final repository = ref.read(episodeRepositoryProvider);
+    try {
+      final settings = await ref.read(appSettingsProvider.future);
+      final result = await repository.markPreviousWatched(
+        animeId: animeId,
+        episodeId: episodeId,
+        autoUpdateStatus: settings.autoUpdateStatus,
+      );
+      controller.clearSelection();
+      if (!mounted) {
+        return;
+      }
+      if (result.changedCount == 0) {
+        _showMessengerMessage(messenger, 'No earlier episodes to mark.');
+        return;
+      }
+      _showMessengerWithUndo(
+        messenger,
+        '${_episodeCountLabel(result.changedCount)} marked as watched',
+        () {
+          unawaited(
+            _undoBulkChange(
+              messenger,
+              repository,
+              animeId,
+              result.previousStates,
+              settings.autoUpdateStatus,
+            ),
+          );
+        },
+      );
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _showMessengerMessage(messenger, _bulkErrorMessage(error));
+    }
+  }
+
+  Future<void> _resetSelectedProgress(EpisodeListController controller) async {
+    final animeId = widget.animeId;
+    final ids = controller.selectedIds.toList();
+    if (animeId == null || ids.isEmpty) {
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    final repository = ref.read(episodeRepositoryProvider);
+    try {
+      final settings = await ref.read(appSettingsProvider.future);
+      final result = await repository.resetProgress(
+        animeId: animeId,
+        episodeIds: ids,
+      );
+      controller.clearSelection();
+      if (!mounted) {
+        return;
+      }
+      if (result.changedCount == 0) {
+        _showMessengerMessage(messenger, 'No saved progress to reset.');
+        return;
+      }
+      _showMessengerWithUndo(
+        messenger,
+        'Progress reset for ${_episodeCountLabel(result.changedCount)}',
+        () {
+          unawaited(
+            _undoBulkChange(
+              messenger,
+              repository,
+              animeId,
+              result.previousStates,
+              settings.autoUpdateStatus,
+            ),
+          );
+        },
+      );
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _showMessengerMessage(messenger, _bulkErrorMessage(error));
+    }
+  }
+
+  Future<void> _undoBulkChange(
+    ScaffoldMessengerState messenger,
+    EpisodeRepository repository,
+    int animeId,
+    List<EpisodeProgressSnapshot> states,
+    bool autoUpdateStatus,
+  ) async {
+    try {
+      await repository.restoreEpisodeStates(
+        animeId: animeId,
+        states: states,
+        autoUpdateStatus: autoUpdateStatus,
+      );
+      if (mounted) {
+        _showMessengerMessage(messenger, 'Changes undone.');
+      }
+    } catch (_) {
+      if (mounted) {
+        _showMessengerMessage(
+          messenger,
+          'Could not undo the change. Please try again.',
+        );
+      }
+    }
+  }
+
+  String _episodeCountLabel(int count) {
+    return count == 1 ? '1 episode' : '$count episodes';
+  }
+
+  String _bulkErrorMessage(Object error) {
+    if (error is RepositoryException) {
+      return error.message;
+    }
+    return 'Could not update episodes. Please try again.';
+  }
+
+  void _showMessengerWithUndo(
+    ScaffoldMessengerState messenger,
+    String message,
+    VoidCallback onUndo,
+  ) {
+    if (!messenger.mounted) {
+      return;
+    }
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          action: SnackBarAction(label: 'Undo', onPressed: onUndo),
+        ),
+      );
+  }
+
+  Widget _buildInfoPanel(
     BuildContext context, {
     required AnimeRecord anime,
+    required String? posterPath,
     required List<String> categoryNames,
     required AnimeScanSnapshot? snapshot,
     required FolderAvailability? availability,
     required bool scanning,
     required bool folderMissing,
+    EpisodeCounts? episodeCounts,
   }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
@@ -242,6 +653,94 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
       color: colorScheme.onSurfaceVariant,
     );
     final description = anime.description?.trim();
+    final hasDescription = description != null && description.isNotEmpty;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final stackedPoster = constraints.maxWidth < 320;
+            final poster = _DetailPoster(
+              anime: anime,
+              posterPath: posterPath,
+              width: stackedPoster ? 200 : 180,
+            );
+            final metadata = _buildMetadata(
+              context,
+              anime: anime,
+              categoryNames: categoryNames,
+              episodeCounts: episodeCounts,
+            );
+            if (stackedPoster) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(child: poster),
+                  const SizedBox(height: 16),
+                  metadata,
+                ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                poster,
+                const SizedBox(width: 16),
+                Expanded(child: metadata),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 20),
+        Text(
+          'Description',
+          style: theme.textTheme.labelLarge?.copyWith(
+            color: colorScheme.onSurfaceVariant,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 6),
+        if (hasDescription)
+          Text(
+            description,
+            key: const Key('detail-description'),
+            style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
+          )
+        else
+          Text(
+            'No description',
+            key: const Key('detail-no-description'),
+            style: mutedStyle,
+          ),
+        const SizedBox(height: 20),
+        _buildFolderCard(
+          context,
+          anime,
+          snapshot: snapshot,
+          availability: availability,
+          scanning: scanning,
+          folderMissing: folderMissing,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMetadata(
+    BuildContext context, {
+    required AnimeRecord anime,
+    required List<String> categoryNames,
+    required EpisodeCounts? episodeCounts,
+  }) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final mutedStyle = theme.textTheme.bodyMedium?.copyWith(
+      color: colorScheme.onSurfaceVariant,
+    );
+    final labelStyle = theme.textTheme.labelMedium?.copyWith(
+      fontWeight: FontWeight.w600,
+    );
+    final progressFraction = _episodeProgressFraction(anime, episodeCounts);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -249,87 +748,164 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
         Text(
           anime.title,
           key: const Key('detail-title'),
-          style: theme.textTheme.headlineSmall,
-        ),
-        const SizedBox(height: 16),
-        _DetailSection(
-          label: 'Watch status',
-          child: Text(
-            watchStatusLabel(anime.watchStatus),
-            key: const Key('detail-watch-status'),
+          style: theme.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w700,
+            height: 1.2,
           ),
         ),
-        _DetailSection(
-          label: 'Favourite',
-          child: Text(
-            anime.isFavorite ? 'Favourite' : 'Not favourite',
-            key: const Key('detail-favourite-status'),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            _InfoPill(
+              child: Text(
+                watchStatusLabel(anime.watchStatus),
+                key: const Key('detail-watch-status'),
+                style: labelStyle,
+              ),
+            ),
+            _InfoPill(
+              padding: const EdgeInsets.only(left: 2, right: 10),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    key: const Key('detail-favourite-toggle'),
+                    tooltip: anime.isFavorite
+                        ? 'Remove from favourites'
+                        : 'Add to favourites',
+                    onPressed: _isTogglingFavorite || _isDeleting
+                        ? null
+                        : () => _toggleFavorite(anime),
+                    icon: Icon(
+                      anime.isFavorite
+                          ? Icons.favorite_rounded
+                          : Icons.favorite_border_rounded,
+                      size: 18,
+                      color: anime.isFavorite
+                          ? colorScheme.primary
+                          : colorScheme.onSurfaceVariant,
+                    ),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 32,
+                      minHeight: 32,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  const SizedBox(width: 2),
+                  Flexible(
+                    child: Text(
+                      anime.isFavorite ? 'Favourite' : 'Not favourite',
+                      key: const Key('detail-favourite-status'),
+                      style: labelStyle,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Text(
+          _episodeProgressLabel(anime, episodeCounts),
+          key: const Key('detail-episode-progress'),
+          style: theme.textTheme.titleSmall,
+        ),
+        if (progressFraction != null) ...[
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              key: const Key('detail-episode-progress-bar'),
+              value: progressFraction,
+              minHeight: 5,
+              backgroundColor: colorScheme.surfaceContainerHighest,
+            ),
           ),
-        ),
-        _DetailSection(
-          label: 'Categories',
-          child: categoryNames.isEmpty
-              ? Text(
-                  'No categories',
-                  key: const Key('detail-no-categories'),
-                  style: mutedStyle,
-                )
-              : Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  children: [
-                    for (final name in categoryNames)
-                      Chip(
-                        key: ValueKey('detail-category-$name'),
-                        label: Text(name),
-                      ),
-                  ],
-                ),
-        ),
-        _DetailSection(
-          label: 'Episode progress',
-          child: Text(
-            _episodeProgressLabel(anime),
-            key: const Key('detail-episode-progress'),
-          ),
-        ),
-        _DetailSection(
-          label: 'Description',
-          child: description == null || description.isEmpty
-              ? Text(
-                  'No description',
-                  key: const Key('detail-no-description'),
-                  style: mutedStyle,
-                )
-              : Text(description, key: const Key('detail-description')),
-        ),
-        _DetailSection(
-          label: 'Folder',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+        ],
+        const SizedBox(height: 14),
+        if (categoryNames.isEmpty)
+          Text(
+            'No categories',
+            key: const Key('detail-no-categories'),
+            style: mutedStyle,
+          )
+        else
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
             children: [
-              SelectableText(
-                anime.folderPath,
-                key: const Key('detail-folder-path'),
-              ),
-              const SizedBox(height: 12),
-              _buildFolderActions(
-                anime,
-                scanning: scanning,
-                folderMissing: folderMissing,
-              ),
-              const SizedBox(height: 16),
-              _buildVideoStatus(
-                context,
-                anime,
-                snapshot,
-                availability,
-                folderMissing: folderMissing,
-              ),
+              for (final name in categoryNames)
+                Chip(
+                  key: ValueKey('detail-category-$name'),
+                  label: Text(name),
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
             ],
           ),
-        ),
       ],
+    );
+  }
+
+  Widget _buildFolderCard(
+    BuildContext context,
+    AnimeRecord anime, {
+    required AnimeScanSnapshot? snapshot,
+    required FolderAvailability? availability,
+    required bool scanning,
+    required bool folderMissing,
+  }) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: colorScheme.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.folder_outlined,
+                size: 18,
+                color: colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 8),
+              Text('Folder', style: theme.textTheme.titleSmall),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SelectableText(
+            anime.folderPath,
+            key: const Key('detail-folder-path'),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 12),
+          _buildFolderActions(
+            anime,
+            scanning: scanning,
+            folderMissing: folderMissing,
+          ),
+          const SizedBox(height: 14),
+          _buildVideoStatus(
+            context,
+            anime,
+            snapshot,
+            availability,
+            folderMissing: folderMissing,
+          ),
+        ],
+      ),
     );
   }
 
@@ -654,6 +1230,27 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
     );
   }
 
+  /// Requests the automatic scan when "Scan episodes when opening an anime"
+  /// is enabled. The Re-scan button always works regardless of this setting.
+  Future<void> _requestInitialScanIfEnabled(
+    int animeId,
+    String folderPath,
+  ) async {
+    bool scanOnOpen;
+    try {
+      final settings = await ref.read(appSettingsProvider.future);
+      scanOnOpen = settings.scanOnOpen;
+    } catch (_) {
+      scanOnOpen = AppSettingsDefaults.scanOnOpen;
+    }
+    if (!mounted || !scanOnOpen) {
+      return;
+    }
+    await ref
+        .read(animeScanControllerProvider.notifier)
+        .requestScan(animeId: animeId, folderPath: folderPath);
+  }
+
   Future<void> _toggleFavorite(AnimeRecord anime) async {
     if (_isTogglingFavorite) {
       return;
@@ -846,7 +1443,24 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
     }
   }
 
-  String _episodeProgressLabel(AnimeRecord anime) {
+  double? _episodeProgressFraction(AnimeRecord anime, EpisodeCounts? counts) {
+    if (counts != null && counts.hasEpisodes && counts.total > 0) {
+      return (counts.watched / counts.total).clamp(0.0, 1.0).toDouble();
+    }
+    final current = anime.episodeCurrent;
+    final total = anime.episodeTotal;
+    if (current != null && total != null && total > 0) {
+      return (current / total).clamp(0.0, 1.0).toDouble();
+    }
+    return null;
+  }
+
+  String _episodeProgressLabel(AnimeRecord anime, EpisodeCounts? counts) {
+    // Live episode rows win over the legacy counters so the header follows
+    // playback and bulk marking without a manual refresh.
+    if (counts != null && counts.hasEpisodes) {
+      return '${counts.watched} of ${counts.total} watched';
+    }
     final current = anime.episodeCurrent;
     final total = anime.episodeTotal;
     if (current != null && total != null) {
@@ -936,30 +1550,26 @@ class _DetailPoster extends StatelessWidget {
   }
 }
 
-class _DetailSection extends StatelessWidget {
-  const _DetailSection({required this.label, required this.child});
+class _InfoPill extends StatelessWidget {
+  const _InfoPill({
+    required this.child,
+    this.padding = const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+  });
 
-  final String label;
   final Widget child;
+  final EdgeInsetsGeometry padding;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: theme.textTheme.titleSmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 4),
-          child,
-        ],
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: colorScheme.outlineVariant),
       ),
+      child: child,
     );
   }
 }

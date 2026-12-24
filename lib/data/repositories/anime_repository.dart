@@ -43,29 +43,32 @@ class AnimeRepository {
 
     final now = DateTime.now().toUtc();
     return _guard('Could not save the anime record.', () async {
-      final id = await _db
-          .into(_db.animeTable)
-          .insert(
-            AnimeTableCompanion.insert(
-              title: normalizedTitle,
-              folderPath: normalizedFolderPath,
-              thumbnailPath: Value(normalizedThumbnailPath),
-              description: Value(description),
-              episodeCurrent: Value(episodeCurrent),
-              episodeTotal: Value(episodeTotal),
-              watchStatus: Value(watchStatus),
-              isFavorite: Value(isFavorite),
-              videoCount: Value(videoCount),
-              lastScannedAt: Value(lastScannedAt),
-              createdAt: now,
-              updatedAt: now,
-            ),
-          );
-      final inserted = await _findById(id);
-      if (inserted == null) {
-        throw const PersistenceException('Could not save the anime record.');
-      }
-      return inserted;
+      return _db.transaction(() async {
+        final id = await _db
+            .into(_db.animeTable)
+            .insert(
+              AnimeTableCompanion.insert(
+                title: normalizedTitle,
+                folderPath: normalizedFolderPath,
+                thumbnailPath: Value(normalizedThumbnailPath),
+                description: Value(description),
+                episodeCurrent: Value(episodeCurrent),
+                episodeTotal: Value(episodeTotal),
+                watchStatus: Value(watchStatus),
+                isFavorite: Value(isFavorite),
+                videoCount: Value(videoCount),
+                lastScannedAt: Value(lastScannedAt),
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
+        final inserted = await _findById(id);
+        if (inserted == null) {
+          throw const PersistenceException('Could not save the anime record.');
+        }
+        await _syncDefaultCollectionMembership(id, isFavorite: isFavorite);
+        return inserted;
+      });
     });
   }
 
@@ -227,6 +230,7 @@ class AnimeRepository {
         }
 
         await _replaceCategoryLinks(id, uniqueCategoryIds);
+        await _syncDefaultCollectionMembership(id, isFavorite: isFavorite);
         final saved = await _findById(id);
         if (saved == null) {
           throw const PersistenceException('Could not save the anime record.');
@@ -314,6 +318,7 @@ class AnimeRepository {
           throw AnimeNotFoundException(animeId);
         }
         await _replaceCategoryLinks(animeId, uniqueCategoryIds);
+        await _syncDefaultCollectionMembership(animeId, isFavorite: isFavorite);
         final saved = await _findById(animeId);
         if (saved == null) {
           throw AnimeNotFoundException(animeId);
@@ -347,6 +352,10 @@ class AnimeRepository {
         if (updated == 0) {
           throw AnimeNotFoundException(anime.id);
         }
+        await _syncDefaultCollectionMembership(
+          anime.id,
+          isFavorite: updatedRecord.isFavorite,
+        );
         final saved = await _findById(anime.id);
         if (saved == null) {
           throw AnimeNotFoundException(anime.id);
@@ -463,6 +472,7 @@ class AnimeRepository {
             updatedAt: Value(DateTime.now().toUtc()),
           ),
         );
+        await _syncDefaultCollectionMembership(animeId, isFavorite: isFavorite);
         final saved = await _findById(animeId);
         if (saved == null) {
           throw AnimeNotFoundException(animeId);
@@ -521,6 +531,67 @@ class AnimeRepository {
     return (_db.select(
       _db.animeTable,
     )..where((table) => table.id.equals(animeId))).getSingleOrNull();
+  }
+
+  /// Keeps the built-in Default Home collection membership aligned with the
+  /// favourite flag inside the caller's transaction.
+  Future<void> _syncDefaultCollectionMembership(
+    int animeId, {
+    required bool isFavorite,
+  }) async {
+    final marked =
+        await (_db.select(_db.homeTabTable)
+              ..where((table) => table.isDefault.equals(true))
+              ..orderBy([(table) => OrderingTerm.asc(table.id)])
+              ..limit(1))
+            .getSingleOrNull();
+    var defaultTab = marked;
+    if (defaultTab == null && isFavorite) {
+      final named =
+          await (_db.select(_db.homeTabTable)
+                ..where((table) => table.name.lower().equals('default')))
+              .getSingleOrNull();
+      if (named != null) {
+        await (_db.update(_db.homeTabTable)
+              ..where((table) => table.id.equals(named.id)))
+            .write(const HomeTabTableCompanion(isDefault: Value(true)));
+        defaultTab = named.copyWith(isDefault: true);
+      } else {
+        final id = await _db
+            .into(_db.homeTabTable)
+            .insert(
+              HomeTabTableCompanion.insert(
+                name: 'Default',
+                sortOrder: const Value(0),
+                isDefault: const Value(true),
+              ),
+            );
+        defaultTab = await (_db.select(
+          _db.homeTabTable,
+        )..where((table) => table.id.equals(id))).getSingle();
+      }
+    }
+    if (defaultTab == null) {
+      return;
+    }
+    if (isFavorite) {
+      await _db
+          .into(_db.animeHomeTabTable)
+          .insert(
+            AnimeHomeTabTableCompanion.insert(
+              animeId: animeId,
+              homeTabId: defaultTab.id,
+            ),
+            mode: InsertMode.insertOrIgnore,
+          );
+    } else {
+      await (_db.delete(_db.animeHomeTabTable)..where(
+            (table) =>
+                table.animeId.equals(animeId) &
+                table.homeTabId.equals(defaultTab!.id),
+          ))
+          .go();
+    }
   }
 
   Future<void> _validateCategoriesExist(List<int> uniqueCategoryIds) async {

@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:anime_library/data/db/database.dart';
 import 'package:anime_library/data/db/database_provider.dart';
 import 'package:anime_library/data/repositories/anime_repository.dart';
+import 'package:anime_library/data/repositories/episode_repository.dart';
+import 'package:anime_library/data/services/episode_models.dart';
 import 'package:anime_library/data/services/folder_scan_service.dart';
 import 'package:anime_library/data/services/folder_status_service.dart';
 import 'package:anime_library/features/library/library_providers.dart';
@@ -727,6 +729,101 @@ void main() {
       await runScan(const FolderScanResult.unknown(reason: 'timeout'));
       await Future<void>.delayed(const Duration(milliseconds: 50));
       expect(statusService.callCount, afterMissing);
+    },
+  );
+
+  test('persists episode files from a scanned result and snapshots the persisted count', () async {
+    final anime = await repository.insertAnime(
+      title: 'Episodes',
+      folderPath: animeFolder('episode-files'),
+    );
+    final scanService = FakeFolderScanService(
+      queuedResults: [
+        FolderScanResult.scanned(
+          3,
+          files: const [
+            ScannedEpisodeFile(
+              relPath: 'episode01.mp4',
+              fileName: 'episode01.mp4',
+              fileSize: 100,
+              groupKey: '',
+            ),
+            ScannedEpisodeFile(
+              relPath: 'Season 1/episode02.mkv',
+              fileName: 'episode02.mkv',
+              fileSize: 200,
+              groupKey: 'Season 1',
+            ),
+            ScannedEpisodeFile(
+              relPath: 'Season 1/NCOP1.mp4',
+              fileName: 'NCOP1.mp4',
+              fileSize: 50,
+              groupKey: 'Season 1',
+            ),
+          ],
+        ),
+      ],
+    );
+    final container = createContainer(scanService: scanService);
+    final notifier = container.read(animeScanControllerProvider.notifier);
+
+    await notifier.requestScan(animeId: anime.id, folderPath: anime.folderPath);
+    await pumpEventQueue();
+
+    // Extras are stored but excluded from the anime video count (2 of 3).
+    final snapshot = container.read(animeScanControllerProvider)[anime.id];
+    expect(snapshot?.phase, AnimeScanPhase.scanned);
+    expect(snapshot?.videoCount, 2);
+    final episodes = await EpisodeRepository(db).getOrderedEpisodes(anime.id);
+    expect(episodes, hasLength(3));
+    expect(episodes.where((row) => row.isExtra), hasLength(1));
+    final saved = (await repository.getAnimeById(anime.id))!;
+    expect(saved.videoCount, 2);
+    expect(saved.lastScannedAt, isNotNull);
+    expect(saved.updatedAt, anime.updatedAt);
+    final groups = await EpisodeRepository(db).getEpisodeGroups(anime.id);
+    expect(groups.map((group) => group.groupKey), ['', 'Season 1']);
+  });
+
+  test(
+    'drops stale episode scan results when the stored folder path differs',
+    () async {
+      final anime = await repository.insertAnime(
+        title: 'Stale Episodes',
+        folderPath: animeFolder('episode-stale-old'),
+      );
+      final requestedPath = p.normalize(animeFolder('episode-stale-new'));
+      final scanService = FakeFolderScanService(
+        queuedResults: [
+          FolderScanResult.scanned(
+            1,
+            files: const [
+              ScannedEpisodeFile(
+                relPath: 'episode01.mp4',
+                fileName: 'episode01.mp4',
+                fileSize: 100,
+                groupKey: '',
+              ),
+            ],
+          ),
+        ],
+      );
+      final container = createContainer(scanService: scanService);
+      final notifier = container.read(animeScanControllerProvider.notifier);
+
+      await notifier.requestScan(animeId: anime.id, folderPath: requestedPath);
+      await pumpEventQueue();
+
+      expect(
+        container.read(animeScanControllerProvider).containsKey(anime.id),
+        isFalse,
+      );
+      expect(await EpisodeRepository(db).getOrderedEpisodes(anime.id), isEmpty);
+      expect(await db.select(db.episodeGroupTable).get(), isEmpty);
+      final saved = (await repository.getAnimeById(anime.id))!;
+      expect(saved.folderPath, anime.folderPath);
+      expect(saved.videoCount, isNull);
+      expect(saved.lastScannedAt, isNull);
     },
   );
 

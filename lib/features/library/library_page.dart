@@ -7,14 +7,20 @@ import '../../core/models/library_sort.dart';
 import '../../core/router/app_router.dart';
 import '../../core/storage/storage_paths.dart';
 import '../../core/storage/storage_paths_provider.dart';
+import '../../core/theme/app_layout.dart';
 import '../../data/db/database.dart' show AnimeRecord, Category;
 import '../../data/repositories/anime_repository.dart';
 import '../../data/repositories/repository_exceptions.dart';
 import '../../data/services/anime_management_service.dart';
+import '../../data/services/app_settings.dart';
+import '../../data/services/episode_models.dart';
 import '../../data/services/folder_status_service.dart';
 import '../../shared/widgets/anime_poster_card.dart';
+import '../../shared/widgets/anime_poster_image.dart';
 import '../../shared/widgets/delete_anime_dialog.dart';
 import '../../shared/widgets/empty_state.dart';
+import '../anime_detail/episode_providers.dart';
+import '../settings/app_settings_provider.dart';
 import 'library_providers.dart';
 import 'library_query.dart';
 import 'widgets/library_filter_dialog.dart';
@@ -31,6 +37,7 @@ class LibraryPage extends ConsumerStatefulWidget {
 
 class _LibraryPageState extends ConsumerState<LibraryPage> {
   late final TextEditingController _searchController;
+  final ScrollController _gridScrollController = ScrollController();
 
   @override
   void initState() {
@@ -42,6 +49,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
 
   @override
   void dispose() {
+    _gridScrollController.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -52,8 +60,15 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     final categoriesAsync = ref.watch(libraryCategoriesProvider);
     final filters = ref.watch(libraryFilterControllerProvider);
     final sort = ref.watch(librarySortControllerProvider);
-    final folderState = ref.watch(folderAvailabilityProvider);
+    final appSettings = ref.watch(appSettingsProvider).value;
+    final checkFolders =
+        appSettings?.checkFoldersAtStartup ??
+        AppSettingsDefaults.checkFoldersAtStartup;
+    final folderState = checkFolders
+        ? ref.watch(folderAvailabilityProvider)
+        : const FolderAvailabilityState();
     final storagePaths = ref.watch(storagePathsProvider);
+    final episodeCounts = ref.watch(episodeCountsProvider).value;
     final entries = entriesAsync.value;
 
     final Widget body;
@@ -97,7 +112,12 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                       hasQuery: filters.hasQuery,
                       onClear: _clearSearchAndFilters,
                     )
-                  : _buildGrid(view.visible, storagePaths, folderState),
+                  : _buildGrid(
+                      view.visible,
+                      storagePaths,
+                      folderState,
+                      episodeCounts,
+                    ),
             ),
           ],
         );
@@ -136,38 +156,37 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     List<AnimeLibraryEntry> entries,
     StoragePaths storagePaths,
     FolderAvailabilityState folderState,
+    Map<int, EpisodeCounts>? episodeCounts,
   ) {
-    return GridView.builder(
-      key: const Key('library-grid'),
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 96),
-      gridDelegate: libraryGridDelegate,
-      itemCount: entries.length,
-      itemBuilder: (context, index) {
-        final anime = entries[index].anime;
-        return AnimePosterCard(
-          key: ValueKey('anime-card-${anime.id}'),
-          anime: anime,
-          posterPath: _posterPathFor(anime, storagePaths),
-          folderAvailability: _folderStatusFor(anime, folderState),
-          onOpen: () => _openDetail(context, anime.id),
-          onEdit: () => _openEdit(context, anime.id),
-          onDelete: () => _confirmDelete(context, anime),
-        );
-      },
+    return Scrollbar(
+      controller: _gridScrollController,
+      thumbVisibility: true,
+      child: GridView.builder(
+        key: const Key('library-grid'),
+        controller: _gridScrollController,
+        padding: const EdgeInsets.fromLTRB(
+          AppLayout.pagePadding,
+          20,
+          AppLayout.pagePadding,
+          96,
+        ),
+        gridDelegate: libraryGridDelegate,
+        itemCount: entries.length,
+        itemBuilder: (context, index) {
+          final anime = entries[index].anime;
+          return AnimePosterCard(
+            key: ValueKey('anime-card-${anime.id}'),
+            anime: anime,
+            posterPath: resolveAnimePosterPath(anime, storagePaths),
+            folderAvailability: _folderStatusFor(anime, folderState),
+            episodeCounts: episodeCounts?[anime.id],
+            onOpen: () => _openDetail(context, anime.id),
+            onEdit: () => _openEdit(context, anime.id),
+            onDelete: () => _confirmDelete(context, anime),
+          );
+        },
+      ),
     );
-  }
-
-  String? _posterPathFor(AnimeRecord anime, StoragePaths storagePaths) {
-    final stored = anime.thumbnailPath;
-    if (stored == null) {
-      return null;
-    }
-    try {
-      return storagePaths.thumbnailFilePath(stored);
-    } catch (_) {
-      // A malformed legacy path falls back to the tonal placeholder.
-      return null;
-    }
   }
 
   FolderAvailability? _folderStatusFor(

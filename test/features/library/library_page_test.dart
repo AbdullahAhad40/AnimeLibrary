@@ -7,8 +7,10 @@ import 'package:anime_library/data/db/database_provider.dart';
 import 'package:anime_library/data/db/tables.dart';
 import 'package:anime_library/data/repositories/anime_repository.dart';
 import 'package:anime_library/data/repositories/category_repository.dart';
+import 'package:anime_library/data/repositories/episode_repository.dart';
 import 'package:anime_library/data/repositories/repository_exceptions.dart';
 import 'package:anime_library/data/repositories/settings_repository.dart';
+import 'package:anime_library/data/services/episode_models.dart';
 import 'package:anime_library/data/services/folder_status_service.dart';
 import 'package:anime_library/data/services/thumbnail_storage_service.dart';
 import 'package:anime_library/features/anime_detail/anime_detail_page.dart';
@@ -901,6 +903,53 @@ void main() {
     expect(find.text('Could not load anime records.'), findsNothing);
     expect(find.text('Your library is empty'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('shows the watched/total progress chip from episode rows', (
+    tester,
+  ) async {
+    await setLargeView(tester);
+    final db = createTestDatabase();
+    final anime = await insertAnime(
+      db,
+      fixture,
+      title: 'Frieren',
+      videoCount: 3,
+    );
+    final episodes = EpisodeRepository(db);
+    await episodes.applyScanResult(
+      animeId: anime.id,
+      expectedFolderPath: anime.folderPath,
+      files: [
+        for (final name in ['episode01.mp4', 'episode02.mp4', 'episode03.mp4'])
+          ScannedEpisodeFile(
+            relPath: name,
+            fileName: name,
+            fileSize: 100,
+            groupKey: '',
+          ),
+      ],
+      scannedAt: DateTime.utc(2026, 1, 2),
+    );
+    final rows = await episodes.getOrderedEpisodes(anime.id);
+    await episodes.setEpisodeWatched(
+      animeId: anime.id,
+      episodeId: rows.first.id,
+      watched: true,
+    );
+
+    await pumpTestApp(tester, database: db, storagePaths: fixture.storagePaths);
+    await openAnimePage(tester);
+
+    expect(
+      find.byKey(ValueKey('episode-progress-chip-${anime.id}')),
+      findsOneWidget,
+    );
+    expect(find.text('1/3'), findsOneWidget);
+    expect(
+      find.byKey(ValueKey('episode-progress-bar-${anime.id}')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('shows the static loading grid while the stream is pending', (

@@ -44,7 +44,7 @@ class AppBrandMark extends StatelessWidget {
   }
 }
 
-/// Full rasterized logo shown at the top of Settings.
+/// Full rasterized logo shown at the top of More and About.
 class AppFullLogo extends StatelessWidget {
   const AppFullLogo({super.key, this.width = 280});
 

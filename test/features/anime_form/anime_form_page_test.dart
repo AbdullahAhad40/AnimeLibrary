@@ -12,7 +12,7 @@ import 'package:anime_library/data/services/folder_scan_service.dart';
 import 'package:anime_library/data/services/thumbnail_storage_service.dart';
 import 'package:anime_library/features/anime_form/anime_form_page.dart';
 import 'package:anime_library/features/library/library_page.dart';
-import 'package:anime_library/features/settings/settings_page.dart';
+import 'package:anime_library/features/more/categories_page.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -142,16 +142,14 @@ void main() {
 
     await enterField(tester, 'anime-title-field', 'Show');
     await enterField(tester, 'anime-folder-field', 'relative/folder');
-    await enterField(tester, 'episode-current-field', '-1');
     await enterField(tester, 'episode-total-field', 'abc');
     await tapFinder(tester, find.byKey(const Key('save-anime-button')));
 
     expect(find.text('Enter an absolute folder path.'), findsOneWidget);
-    expect(find.text('Enter a whole number of 0 or more.'), findsNWidgets(2));
+    expect(find.text('Enter a whole number of 0 or more.'), findsOneWidget);
 
     final missing = p.join(fixture.rootDirectory.path, 'missing-folder');
     await enterField(tester, 'anime-folder-field', missing);
-    await enterField(tester, 'episode-current-field', '');
     await enterField(tester, 'episode-total-field', '');
     await tapFinder(tester, find.byKey(const Key('save-anime-button')));
 
@@ -263,7 +261,7 @@ void main() {
     },
   );
 
-  testWidgets('shows category hint and opens Settings when none exist', (
+  testWidgets('shows category hint and opens Categories when none exist', (
     tester,
   ) async {
     await setLargeView(tester);
@@ -271,19 +269,13 @@ void main() {
     await openAddForm(tester);
 
     expect(
-      find.text('No categories yet. Add some in Settings'),
+      find.text('No categories yet. Add some in More → Categories'),
       findsOneWidget,
     );
-    expect(
-      find.byKey(const Key('open-settings-categories-button')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const Key('open-categories-button')), findsOneWidget);
 
-    await tapFinder(
-      tester,
-      find.byKey(const Key('open-settings-categories-button')),
-    );
-    expect(find.byType(SettingsPage), findsOneWidget);
+    await tapFinder(tester, find.byKey(const Key('open-categories-button')));
+    expect(find.byType(CategoriesPage), findsOneWidget);
   });
 
   testWidgets('toggles category chips and saves selected categories', (
@@ -341,7 +333,6 @@ void main() {
     await tapFinder(tester, find.byKey(const Key('browse-folder-button')));
     expect(fieldText(tester, 'anime-folder-field'), folder.path);
 
-    await enterField(tester, 'episode-current-field', '12');
     await enterField(tester, 'episode-total-field', '5');
     await enterField(tester, 'anime-description-field', '   ');
 
@@ -374,7 +365,7 @@ void main() {
     final saved = (await animeRepository.getAllAnime()).single;
     expect(saved.title, 'Add Flow Show');
     expect(saved.folderPath, p.normalize(folder.path));
-    expect(saved.episodeCurrent, 12);
+    expect(saved.episodeCurrent, isNull);
     expect(saved.episodeTotal, 5);
     expect(saved.watchStatus, WatchStatusValues.completed);
     expect(saved.isFavorite, isTrue);
@@ -560,7 +551,8 @@ void main() {
 
       expect(fieldText(tester, 'anime-title-field'), 'Original Title');
       expect(fieldText(tester, 'anime-folder-field'), p.normalize(folder.path));
-      expect(fieldText(tester, 'episode-current-field'), '3');
+      expect(find.byKey(const Key('episode-current-field')), findsNothing);
+      expect(find.text('Current episode'), findsNothing);
       expect(fieldText(tester, 'episode-total-field'), '12');
       expect(
         fieldText(tester, 'anime-description-field'),
@@ -609,7 +601,6 @@ void main() {
         'anime-description-field',
         'Updated description',
       );
-      await enterField(tester, 'episode-current-field', '20');
       await tapFinder(
         tester,
         find.descendant(
@@ -636,7 +627,9 @@ void main() {
       final updated = (await animeRepository.getAnimeById(created.id))!;
       expect(updated.title, 'Updated Title');
       expect(updated.description, 'Updated description');
-      expect(updated.episodeCurrent, 20);
+      // The retired Current episode field is hidden from the form, but the
+      // legacy value stored on the record must survive an edit untouched.
+      expect(updated.episodeCurrent, 3);
       expect(updated.episodeTotal, 12);
       expect(updated.watchStatus, WatchStatusValues.dropped);
       expect(updated.isFavorite, isFalse);

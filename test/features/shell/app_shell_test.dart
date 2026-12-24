@@ -2,6 +2,7 @@ import 'package:anime_library/core/theme/amoled.dart';
 import 'package:anime_library/core/theme/porcelain.dart';
 import 'package:anime_library/features/home/home_page.dart';
 import 'package:anime_library/features/library/library_page.dart';
+import 'package:anime_library/features/more/more_page.dart';
 import 'package:anime_library/features/settings/settings_page.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -19,8 +20,14 @@ Finder railLabel(String label) {
   );
 }
 
+Future<void> openMore(WidgetTester tester) async {
+  await tester.tap(railLabel('More'));
+  await tester.pumpAndSettle();
+}
+
 Future<void> openSettings(WidgetTester tester) async {
-  await tester.tap(railLabel('Settings'));
+  await openMore(tester);
+  await tester.tap(find.byKey(const Key('more-row-settings')));
   await tester.pumpAndSettle();
 }
 
@@ -45,7 +52,16 @@ void main() {
       1,
     );
 
-    await openSettings(tester);
+    await openMore(tester);
+    expect(find.byType(MorePage), findsOneWidget);
+    expect(find.byKey(const Key('more-row-settings')), findsOneWidget);
+    expect(
+      tester.widget<NavigationRail>(find.byType(NavigationRail)).selectedIndex,
+      2,
+    );
+
+    await tester.tap(find.byKey(const Key('more-row-settings')));
+    await tester.pumpAndSettle();
     expect(find.byType(SettingsPage), findsOneWidget);
     expect(find.text('Appearance'), findsOneWidget);
     expect(find.byType(SegmentedButton<ThemeMode>), findsOneWidget);

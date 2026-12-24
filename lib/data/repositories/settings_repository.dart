@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart' show ThemeMode;
 import '../../core/models/library_sort.dart';
 import '../db/database.dart';
 import '../db/database_provider.dart';
+import '../services/app_settings.dart';
 import 'repository_exceptions.dart';
 
 abstract final class SettingKeys {
@@ -12,6 +13,16 @@ abstract final class SettingKeys {
       'storage_fallback_notice_dismissed';
   static const String librarySort = 'library_sort';
   static const String librarySortDesc = 'library_sort_desc';
+  static const String watchedThreshold = 'watched_threshold';
+  static const String autoUpdateStatus = 'auto_update_status';
+  static const String autoplayNext = 'autoplay_next';
+  static const String resumeMode = 'resume_mode';
+  static const String scanOnOpen = 'scan_on_open';
+  static const String showExtras = 'show_extras';
+  static const String checkFoldersStartup = 'check_folders_startup';
+  static const String useWindowsAccent = 'use_windows_accent';
+  static const String playerVolume = 'volume';
+  static const String playerMuted = 'player_muted';
 }
 
 class SettingsRepository {
@@ -103,6 +114,119 @@ class SettingsRepository {
 
   Future<void> dismissFallbackNotice() {
     return setString(SettingKeys.storageFallbackNoticeDismissed, '1');
+  }
+
+  /// Percentage of an episode that must be played to mark it watched.
+  Future<int> getWatchedThresholdPercent() async {
+    final value = int.tryParse(
+      await getString(SettingKeys.watchedThreshold) ?? '',
+    );
+    if (value == null) {
+      return AppSettingsDefaults.watchedThresholdPercent;
+    }
+    return value.clamp(70, 100);
+  }
+
+  Future<void> setWatchedThresholdPercent(int percent) {
+    return setString(
+      SettingKeys.watchedThreshold,
+      percent.clamp(70, 100).toString(),
+    );
+  }
+
+  Future<bool> getAutoUpdateStatus() async {
+    return await getString(SettingKeys.autoUpdateStatus) != '0';
+  }
+
+  Future<void> setAutoUpdateStatus(bool enabled) {
+    return setString(SettingKeys.autoUpdateStatus, enabled ? '1' : '0');
+  }
+
+  Future<bool> getAutoplayNext() async {
+    return await getString(SettingKeys.autoplayNext) != '0';
+  }
+
+  Future<void> setAutoplayNext(bool enabled) {
+    return setString(SettingKeys.autoplayNext, enabled ? '1' : '0');
+  }
+
+  /// Either [AppSettingsDefaults.resumeModeAutomatic] or
+  /// [AppSettingsDefaults.resumeModeAsk].
+  Future<String> getResumeMode() async {
+    final value = await getString(SettingKeys.resumeMode);
+    return value == AppSettingsDefaults.resumeModeAsk
+        ? AppSettingsDefaults.resumeModeAsk
+        : AppSettingsDefaults.resumeModeAutomatic;
+  }
+
+  Future<void> setResumeMode(String mode) {
+    return setString(
+      SettingKeys.resumeMode,
+      mode == AppSettingsDefaults.resumeModeAsk
+          ? AppSettingsDefaults.resumeModeAsk
+          : AppSettingsDefaults.resumeModeAutomatic,
+    );
+  }
+
+  Future<bool> getScanOnOpen() async {
+    return await getString(SettingKeys.scanOnOpen) != '0';
+  }
+
+  Future<void> setScanOnOpen(bool enabled) {
+    return setString(SettingKeys.scanOnOpen, enabled ? '1' : '0');
+  }
+
+  /// Whether extras (openings, trailers, ...) are shown in episode lists.
+  Future<bool> getShowExtras() async {
+    return await getString(SettingKeys.showExtras) == '1';
+  }
+
+  Future<void> setShowExtras(bool show) {
+    return setString(SettingKeys.showExtras, show ? '1' : '0');
+  }
+
+  /// Whether anime folders are checked for availability at startup.
+  Future<bool> getCheckFoldersAtStartup() async {
+    return await getString(SettingKeys.checkFoldersStartup) != '0';
+  }
+
+  Future<void> setCheckFoldersAtStartup(bool enabled) {
+    return setString(SettingKeys.checkFoldersStartup, enabled ? '1' : '0');
+  }
+
+  /// Whether the Windows accent color seeds the theme palette.
+  Future<bool> getUseWindowsAccent() async {
+    return await getString(SettingKeys.useWindowsAccent) == '1';
+  }
+
+  Future<void> setUseWindowsAccent(bool enabled) {
+    return setString(SettingKeys.useWindowsAccent, enabled ? '1' : '0');
+  }
+
+  /// Player volume from 0 to 100, remembered between sessions.
+  Future<double> getPlayerVolume() async {
+    final value = double.tryParse(
+      await getString(SettingKeys.playerVolume) ?? '',
+    );
+    if (value == null) {
+      return AppSettingsDefaults.volume;
+    }
+    return value.clamp(0, 100);
+  }
+
+  Future<void> setPlayerVolume(double volume) {
+    return setString(
+      SettingKeys.playerVolume,
+      volume.clamp(0, 100).toStringAsFixed(1),
+    );
+  }
+
+  Future<bool> getPlayerMuted() async {
+    return await getString(SettingKeys.playerMuted) == '1';
+  }
+
+  Future<void> setPlayerMuted(bool muted) {
+    return setString(SettingKeys.playerMuted, muted ? '1' : '0');
   }
 
   static ThemeMode parseThemeMode(String? value) {

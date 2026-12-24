@@ -6,6 +6,8 @@ import 'package:anime_library/data/db/database_provider.dart';
 import 'package:anime_library/data/repositories/anime_repository.dart';
 import 'package:anime_library/data/repositories/category_repository.dart';
 import 'package:anime_library/data/repositories/settings_repository.dart';
+import 'package:anime_library/features/more/categories_page.dart';
+import 'package:anime_library/features/more/more_page.dart';
 import 'package:anime_library/features/settings/settings_page.dart';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
@@ -45,14 +47,29 @@ class StoragePathsOptions {
   }
 }
 
-Future<void> openSettings(WidgetTester tester) async {
+Future<void> openMore(WidgetTester tester) async {
   await tester.tap(
     find.descendant(
       of: find.byType(NavigationRail),
-      matching: find.text('Settings'),
+      matching: find.text('More'),
     ),
   );
   await tester.pumpAndSettle();
+}
+
+Future<void> openSettings(WidgetTester tester) async {
+  await openMore(tester);
+  expect(find.byType(MorePage), findsOneWidget);
+  await tester.tap(find.byKey(const Key('more-row-settings')));
+  await tester.pumpAndSettle();
+  expect(find.byType(SettingsPage), findsOneWidget);
+}
+
+Future<void> openCategories(WidgetTester tester) async {
+  await openMore(tester);
+  await tester.tap(find.byKey(const Key('more-row-categories')));
+  await tester.pumpAndSettle();
+  expect(find.byType(CategoriesPage), findsOneWidget);
 }
 
 Future<void> submitCategoryDialog(
@@ -67,7 +84,7 @@ Future<void> submitCategoryDialog(
 
 void main() {
   testWidgets(
-    'manages categories in Settings and preserves anime when deleting',
+    'manages categories in Categories and preserves anime when deleting',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -88,7 +105,7 @@ void main() {
       await animeRepository.setCategoriesForAnime(anime.id, [action.id]);
 
       await pumpApp(tester, database: db);
-      await openSettings(tester);
+      await openCategories(tester);
 
       expect(find.text('Action'), findsOneWidget);
       expect(find.text('1 anime'), findsOneWidget);
@@ -175,7 +192,7 @@ void main() {
     },
   );
 
-  testWidgets('adds categories from the Settings dialog and reorders them', (
+  testWidgets('adds categories from the Categories dialog and reorders them', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1280, 900);
@@ -184,7 +201,7 @@ void main() {
 
     final db = createTestDatabase();
     await pumpApp(tester, database: db);
-    await openSettings(tester);
+    await openCategories(tester);
 
     expect(find.text('No categories yet'), findsOneWidget);
 
@@ -293,6 +310,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(materialApp().themeMode, ThemeMode.dark);
 
+    await openCategories(tester);
     await tester.tap(find.byKey(const Key('add-category-button')));
     await tester.pumpAndSettle();
     await submitCategoryDialog(tester, confirmLabel: 'Add', name: 'Seasonal');
@@ -307,7 +325,6 @@ void main() {
     expect(materialApp().themeMode, ThemeMode.dark);
 
     await openSettings(tester);
-    expect(find.text('Seasonal'), findsOneWidget);
     final segmented = tester.widget<SegmentedButton<ThemeMode>>(
       find.byType(SegmentedButton<ThemeMode>),
     );
@@ -316,6 +333,9 @@ void main() {
       Theme.of(tester.element(find.byType(SettingsPage))).brightness,
       Brightness.dark,
     );
+
+    await openCategories(tester);
+    expect(find.text('Seasonal'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     await secondDatabase.close();

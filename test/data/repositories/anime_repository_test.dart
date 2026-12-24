@@ -297,7 +297,8 @@ void main() {
       expect(await db.select(db.animeCategoryTable).get(), isEmpty);
       expect(await db.select(db.animeHomeTabTable).get(), isEmpty);
       expect(await categoryRepository.getCategories(), hasLength(1));
-      expect(await db.select(db.homeTabTable).get(), hasLength(1));
+      // Default (seeded) and Favourites remain; only the link was cascaded.
+      expect(await db.select(db.homeTabTable).get(), hasLength(2));
 
       await expectLater(
         repository.deleteAnime(anime.id),
@@ -705,5 +706,154 @@ void main() {
       expect(updated.videoCount, isNull);
       expect(updated.lastScannedAt, isNull);
     });
+  });
+
+  group('favourites sync with the Default Home collection', () {
+    Future<int> defaultTabId() async {
+      final tabs = await db.select(db.homeTabTable).get();
+      return tabs.singleWhere((tab) => tab.isDefault).id;
+    }
+
+    Future<Set<int>> collectionIdsFor(int animeId) async {
+      final links = await db.select(db.animeHomeTabTable).get();
+      return {
+        for (final link in links)
+          if (link.animeId == animeId) link.homeTabId,
+      };
+    }
+
+    test(
+      'insert and create paths add Default membership only when favourite',
+      () async {
+        final defaultId = await defaultTabId();
+        final favourite = await repository.insertAnime(
+          title: 'Favourite Insert',
+          folderPath: animeFolder('fav-insert'),
+          isFavorite: true,
+        );
+        final plain = await repository.insertAnime(
+          title: 'Plain Insert',
+          folderPath: animeFolder('plain-insert'),
+        );
+        expect(await collectionIdsFor(favourite.id), {defaultId});
+        expect(await collectionIdsFor(plain.id), isEmpty);
+
+        final createdFavourite = await repository.createAnimeWithCategories(
+          title: 'Favourite Create',
+          folderPath: animeFolder('fav-create'),
+          isFavorite: true,
+        );
+        final createdPlain = await repository.createAnimeWithCategories(
+          title: 'Plain Create',
+          folderPath: animeFolder('plain-create'),
+        );
+        expect(await collectionIdsFor(createdFavourite.id), {defaultId});
+        expect(await collectionIdsFor(createdPlain.id), isEmpty);
+
+        // Editing the form path toggles Default membership with the flag.
+        await repository.updateAnimeWithCategories(
+          animeId: createdPlain.id,
+          title: 'Plain Create',
+          folderPath: createdPlain.folderPath,
+          isFavorite: true,
+        );
+        expect(await collectionIdsFor(createdPlain.id), {defaultId});
+        await repository.updateAnimeWithCategories(
+          animeId: createdFavourite.id,
+          title: 'Favourite Create',
+          folderPath: createdFavourite.folderPath,
+          isFavorite: false,
+        );
+        expect(await collectionIdsFor(createdFavourite.id), isEmpty);
+      },
+    );
+
+    test(
+      'setAnimeFavorite syncs only Default and preserves custom collections',
+      () async {
+        final defaultId = await defaultTabId();
+        final customId = await db
+            .into(db.homeTabTable)
+            .insert(HomeTabTableCompanion.insert(name: 'Seasonal'));
+        final anime = await repository.insertAnime(
+          title: 'Sync Show',
+          folderPath: animeFolder('sync-show'),
+          description: 'Unchanged',
+          watchStatus: WatchStatusValues.watching,
+          videoCount: 4,
+        );
+        await db
+            .into(db.animeHomeTabTable)
+            .insert(
+              AnimeHomeTabTableCompanion.insert(
+                animeId: anime.id,
+                homeTabId: customId,
+              ),
+            );
+
+        final favourited = await repository.setAnimeFavorite(
+          animeId: anime.id,
+          isFavorite: true,
+        );
+        expect(favourited.isFavorite, isTrue);
+        expect(await collectionIdsFor(anime.id), {defaultId, customId});
+
+        // Re-favouriting does not duplicate the link.
+        await repository.setAnimeFavorite(animeId: anime.id, isFavorite: true);
+        expect(await db.select(db.animeHomeTabTable).get(), hasLength(2));
+
+        final unfavourited = await repository.setAnimeFavorite(
+          animeId: anime.id,
+          isFavorite: false,
+        );
+        expect(unfavourited.isFavorite, isFalse);
+        expect(unfavourited.title, 'Sync Show');
+        expect(unfavourited.description, 'Unchanged');
+        expect(unfavourited.watchStatus, WatchStatusValues.watching);
+        expect(unfavourited.videoCount, 4);
+        // Only the Default membership is removed; the custom link stays.
+        expect(await collectionIdsFor(anime.id), {customId});
+
+        await repository.setAnimeFavorite(animeId: anime.id, isFavorite: true);
+        expect(await collectionIdsFor(anime.id), {defaultId, customId});
+
+        // The generic updateAnime and updateAnimeWithCategories paths agree.
+        final stored = (await repository.getAnimeById(anime.id))!;
+        await repository.updateAnime(stored.copyWith(isFavorite: false));
+        expect(await collectionIdsFor(anime.id), {customId});
+        await repository.updateAnime(stored.copyWith(isFavorite: true));
+        expect(await collectionIdsFor(anime.id), {defaultId, customId});
+      },
+    );
+
+    test(
+      'deleting a favourite anime cascades all its collection links',
+      () async {
+        final customId = await db
+            .into(db.homeTabTable)
+            .insert(HomeTabTableCompanion.insert(name: 'Seasonal'));
+        final anime = await repository.insertAnime(
+          title: 'Delete Favourite',
+          folderPath: animeFolder('delete-favourite'),
+          isFavorite: true,
+        );
+        await db
+            .into(db.animeHomeTabTable)
+            .insert(
+              AnimeHomeTabTableCompanion.insert(
+                animeId: anime.id,
+                homeTabId: customId,
+              ),
+            );
+        expect(await db.select(db.animeHomeTabTable).get(), hasLength(2));
+
+        await repository.deleteAnime(anime.id);
+
+        expect(await db.select(db.animeHomeTabTable).get(), isEmpty);
+        final remainingTabs = await db.select(db.homeTabTable).get();
+        expect(remainingTabs, hasLength(2));
+        expect(remainingTabs.where((tab) => tab.isDefault), hasLength(1));
+      },
+    );
   });
 }

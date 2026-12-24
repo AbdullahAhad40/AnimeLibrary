@@ -69,6 +69,9 @@ class HomeTabTable extends Table {
   TextColumn get name =>
       text().customConstraint('NOT NULL UNIQUE COLLATE NOCASE')();
   IntColumn get sortOrder => integer().withDefault(const Constant(0))();
+
+  /// Whether this is the built-in Default collection (renamable, undeletable).
+  BoolColumn get isDefault => boolean().withDefault(const Constant(false))();
 }
 
 @DataClassName('AnimeHomeTabLink')
@@ -83,6 +86,60 @@ class AnimeHomeTabTable extends Table {
 
   @override
   Set<Column> get primaryKey => {animeId, homeTabId};
+}
+
+@DataClassName('EpisodeRecord')
+@TableIndex.sql(
+  'CREATE INDEX idx_episode_anime ON episode (anime_id, group_key, sort_index)',
+)
+@TableIndex.sql(
+  'CREATE INDEX idx_episode_last_played ON episode (last_played_at DESC)',
+)
+class EpisodeTable extends Table {
+  @override
+  String get tableName => 'episode';
+
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get animeId =>
+      integer().references(AnimeTable, #id, onDelete: KeyAction.cascade)();
+
+  /// First-level subfolder name relative to the anime folder, or `''` for
+  /// files stored directly in the anime folder (shown as "Main").
+  TextColumn get groupKey => text().withDefault(const Constant(''))();
+
+  /// Path relative to the anime folder, always using forward slashes.
+  TextColumn get relPath => text()();
+  TextColumn get fileName => text()();
+  IntColumn get fileSize => integer().withDefault(const Constant(0))();
+  RealColumn get episodeNumber => real().nullable()();
+  IntColumn get sortIndex => integer().withDefault(const Constant(0))();
+  BoolColumn get isExtra => boolean().withDefault(const Constant(false))();
+  IntColumn get durationMs => integer().nullable()();
+  IntColumn get positionMs => integer().withDefault(const Constant(0))();
+  BoolColumn get isWatched => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get lastPlayedAt => dateTime().nullable()();
+  BoolColumn get isMissing => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+    {animeId, relPath},
+  ];
+}
+
+@DataClassName('EpisodeGroupRecord')
+class EpisodeGroupTable extends Table {
+  @override
+  String get tableName => 'episode_group';
+
+  IntColumn get animeId =>
+      integer().references(AnimeTable, #id, onDelete: KeyAction.cascade)();
+  TextColumn get groupKey => text()();
+  TextColumn get displayName => text().nullable()();
+  IntColumn get sortOrder => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column> get primaryKey => {animeId, groupKey};
 }
 
 @DataClassName('SettingEntry')

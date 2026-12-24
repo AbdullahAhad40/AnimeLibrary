@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show KeepAliveLink;
 
 import '../../data/repositories/anime_repository.dart';
+import '../../data/repositories/episode_repository.dart';
 import '../../data/repositories/repository_exceptions.dart';
 import '../../data/services/folder_scan_service.dart';
 import '../../data/services/folder_status_service.dart';
@@ -248,15 +249,32 @@ class AnimeScanController extends Notifier<Map<int, AnimeScanSnapshot>> {
           return;
         }
         bool persisted;
+        var persistedCount = count;
         try {
-          persisted = await ref
-              .read(animeRepositoryProvider)
-              .updateAnimeScanResult(
-                animeId: request.animeId,
-                expectedFolderPath: request.folderPath,
-                videoCount: count,
-                scannedAt: DateTime.now().toUtc(),
-              );
+          final files = result.files;
+          if (files != null) {
+            // The scanner collected individual files: synchronize episode
+            // rows, groups, and the anime scan fields in one transaction.
+            final outcome = await ref
+                .read(episodeRepositoryProvider)
+                .applyScanResult(
+                  animeId: request.animeId,
+                  expectedFolderPath: request.folderPath,
+                  files: files,
+                  scannedAt: DateTime.now().toUtc(),
+                );
+            persisted = outcome.applied;
+            persistedCount = outcome.videoCount;
+          } else {
+            persisted = await ref
+                .read(animeRepositoryProvider)
+                .updateAnimeScanResult(
+                  animeId: request.animeId,
+                  expectedFolderPath: request.folderPath,
+                  videoCount: count,
+                  scannedAt: DateTime.now().toUtc(),
+                );
+          }
         } on RepositoryException catch (error) {
           _recordFailure(request, error.message);
           return;
@@ -285,7 +303,7 @@ class AnimeScanController extends Notifier<Map<int, AnimeScanSnapshot>> {
           request.animeId,
           AnimeScanSnapshot(
             phase: AnimeScanPhase.scanned,
-            videoCount: count,
+            videoCount: persistedCount,
             incomplete: result.incomplete,
           ),
         );

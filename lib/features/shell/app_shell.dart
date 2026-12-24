@@ -83,9 +83,9 @@ class _AppShellState extends State<AppShell> {
                 label: Text('Anime'),
               ),
               NavigationRailDestination(
-                icon: Icon(Icons.settings_outlined),
-                selectedIcon: Icon(Icons.settings_rounded),
-                label: Text('Settings'),
+                icon: Icon(Icons.more_horiz_outlined),
+                selectedIcon: Icon(Icons.more_horiz_rounded),
+                label: Text('More'),
               ),
             ],
           ),

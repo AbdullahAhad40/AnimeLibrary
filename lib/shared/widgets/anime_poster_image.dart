@@ -2,7 +2,25 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/storage/storage_paths.dart';
 import '../../data/db/database.dart' show AnimeRecord;
+
+/// Resolves a stored poster path to an absolute file path.
+///
+/// Returns null when the record has no poster or the stored path is malformed,
+/// so callers fall back to the tonal placeholder instead of throwing.
+String? resolveAnimePosterPath(AnimeRecord anime, StoragePaths storagePaths) {
+  final stored = anime.thumbnailPath;
+  if (stored == null) {
+    return null;
+  }
+  try {
+    return storagePaths.thumbnailFilePath(stored);
+  } catch (_) {
+    // A malformed legacy path falls back to the tonal placeholder.
+    return null;
+  }
+}
 
 /// Renders a stored anime poster with the library's tonal placeholder.
 ///

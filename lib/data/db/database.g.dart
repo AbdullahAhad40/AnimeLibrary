@@ -1307,8 +1307,23 @@ class $HomeTabTableTable extends HomeTabTable
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _isDefaultMeta = const VerificationMeta(
+    'isDefault',
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, name, sortOrder];
+  late final GeneratedColumn<bool> isDefault = GeneratedColumn<bool>(
+    'is_default',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_default" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, name, sortOrder, isDefault];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -1338,6 +1353,12 @@ class $HomeTabTableTable extends HomeTabTable
         sortOrder.isAcceptableOrUnknown(data['sort_order']!, _sortOrderMeta),
       );
     }
+    if (data.containsKey('is_default')) {
+      context.handle(
+        _isDefaultMeta,
+        isDefault.isAcceptableOrUnknown(data['is_default']!, _isDefaultMeta),
+      );
+    }
     return context;
   }
 
@@ -1359,6 +1380,10 @@ class $HomeTabTableTable extends HomeTabTable
         DriftSqlType.int,
         data['${effectivePrefix}sort_order'],
       )!,
+      isDefault: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_default'],
+      )!,
     );
   }
 
@@ -1372,10 +1397,14 @@ class HomeTab extends DataClass implements Insertable<HomeTab> {
   final int id;
   final String name;
   final int sortOrder;
+
+  /// Whether this is the built-in Default collection (renamable, undeletable).
+  final bool isDefault;
   const HomeTab({
     required this.id,
     required this.name,
     required this.sortOrder,
+    required this.isDefault,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1383,6 +1412,7 @@ class HomeTab extends DataClass implements Insertable<HomeTab> {
     map['id'] = Variable<int>(id);
     map['name'] = Variable<String>(name);
     map['sort_order'] = Variable<int>(sortOrder);
+    map['is_default'] = Variable<bool>(isDefault);
     return map;
   }
 
@@ -1391,6 +1421,7 @@ class HomeTab extends DataClass implements Insertable<HomeTab> {
       id: Value(id),
       name: Value(name),
       sortOrder: Value(sortOrder),
+      isDefault: Value(isDefault),
     );
   }
 
@@ -1403,6 +1434,7 @@ class HomeTab extends DataClass implements Insertable<HomeTab> {
       id: serializer.fromJson<int>(json['id']),
       name: serializer.fromJson<String>(json['name']),
       sortOrder: serializer.fromJson<int>(json['sortOrder']),
+      isDefault: serializer.fromJson<bool>(json['isDefault']),
     );
   }
   @override
@@ -1412,19 +1444,23 @@ class HomeTab extends DataClass implements Insertable<HomeTab> {
       'id': serializer.toJson<int>(id),
       'name': serializer.toJson<String>(name),
       'sortOrder': serializer.toJson<int>(sortOrder),
+      'isDefault': serializer.toJson<bool>(isDefault),
     };
   }
 
-  HomeTab copyWith({int? id, String? name, int? sortOrder}) => HomeTab(
-    id: id ?? this.id,
-    name: name ?? this.name,
-    sortOrder: sortOrder ?? this.sortOrder,
-  );
+  HomeTab copyWith({int? id, String? name, int? sortOrder, bool? isDefault}) =>
+      HomeTab(
+        id: id ?? this.id,
+        name: name ?? this.name,
+        sortOrder: sortOrder ?? this.sortOrder,
+        isDefault: isDefault ?? this.isDefault,
+      );
   HomeTab copyWithCompanion(HomeTabTableCompanion data) {
     return HomeTab(
       id: data.id.present ? data.id.value : this.id,
       name: data.name.present ? data.name.value : this.name,
       sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
+      isDefault: data.isDefault.present ? data.isDefault.value : this.isDefault,
     );
   }
 
@@ -1433,45 +1469,52 @@ class HomeTab extends DataClass implements Insertable<HomeTab> {
     return (StringBuffer('HomeTab(')
           ..write('id: $id, ')
           ..write('name: $name, ')
-          ..write('sortOrder: $sortOrder')
+          ..write('sortOrder: $sortOrder, ')
+          ..write('isDefault: $isDefault')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, name, sortOrder);
+  int get hashCode => Object.hash(id, name, sortOrder, isDefault);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is HomeTab &&
           other.id == this.id &&
           other.name == this.name &&
-          other.sortOrder == this.sortOrder);
+          other.sortOrder == this.sortOrder &&
+          other.isDefault == this.isDefault);
 }
 
 class HomeTabTableCompanion extends UpdateCompanion<HomeTab> {
   final Value<int> id;
   final Value<String> name;
   final Value<int> sortOrder;
+  final Value<bool> isDefault;
   const HomeTabTableCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
     this.sortOrder = const Value.absent(),
+    this.isDefault = const Value.absent(),
   });
   HomeTabTableCompanion.insert({
     this.id = const Value.absent(),
     required String name,
     this.sortOrder = const Value.absent(),
+    this.isDefault = const Value.absent(),
   }) : name = Value(name);
   static Insertable<HomeTab> custom({
     Expression<int>? id,
     Expression<String>? name,
     Expression<int>? sortOrder,
+    Expression<bool>? isDefault,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (name != null) 'name': name,
       if (sortOrder != null) 'sort_order': sortOrder,
+      if (isDefault != null) 'is_default': isDefault,
     });
   }
 
@@ -1479,11 +1522,13 @@ class HomeTabTableCompanion extends UpdateCompanion<HomeTab> {
     Value<int>? id,
     Value<String>? name,
     Value<int>? sortOrder,
+    Value<bool>? isDefault,
   }) {
     return HomeTabTableCompanion(
       id: id ?? this.id,
       name: name ?? this.name,
       sortOrder: sortOrder ?? this.sortOrder,
+      isDefault: isDefault ?? this.isDefault,
     );
   }
 
@@ -1499,6 +1544,9 @@ class HomeTabTableCompanion extends UpdateCompanion<HomeTab> {
     if (sortOrder.present) {
       map['sort_order'] = Variable<int>(sortOrder.value);
     }
+    if (isDefault.present) {
+      map['is_default'] = Variable<bool>(isDefault.value);
+    }
     return map;
   }
 
@@ -1507,7 +1555,8 @@ class HomeTabTableCompanion extends UpdateCompanion<HomeTab> {
     return (StringBuffer('HomeTabTableCompanion(')
           ..write('id: $id, ')
           ..write('name: $name, ')
-          ..write('sortOrder: $sortOrder')
+          ..write('sortOrder: $sortOrder, ')
+          ..write('isDefault: $isDefault')
           ..write(')'))
         .toString();
   }
@@ -1737,6 +1786,1198 @@ class AnimeHomeTabTableCompanion extends UpdateCompanion<AnimeHomeTabLink> {
   }
 }
 
+class $EpisodeTableTable extends EpisodeTable
+    with TableInfo<$EpisodeTableTable, EpisodeRecord> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $EpisodeTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _animeIdMeta = const VerificationMeta(
+    'animeId',
+  );
+  @override
+  late final GeneratedColumn<int> animeId = GeneratedColumn<int>(
+    'anime_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES anime (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _groupKeyMeta = const VerificationMeta(
+    'groupKey',
+  );
+  @override
+  late final GeneratedColumn<String> groupKey = GeneratedColumn<String>(
+    'group_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _relPathMeta = const VerificationMeta(
+    'relPath',
+  );
+  @override
+  late final GeneratedColumn<String> relPath = GeneratedColumn<String>(
+    'rel_path',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _fileNameMeta = const VerificationMeta(
+    'fileName',
+  );
+  @override
+  late final GeneratedColumn<String> fileName = GeneratedColumn<String>(
+    'file_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _fileSizeMeta = const VerificationMeta(
+    'fileSize',
+  );
+  @override
+  late final GeneratedColumn<int> fileSize = GeneratedColumn<int>(
+    'file_size',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _episodeNumberMeta = const VerificationMeta(
+    'episodeNumber',
+  );
+  @override
+  late final GeneratedColumn<double> episodeNumber = GeneratedColumn<double>(
+    'episode_number',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _sortIndexMeta = const VerificationMeta(
+    'sortIndex',
+  );
+  @override
+  late final GeneratedColumn<int> sortIndex = GeneratedColumn<int>(
+    'sort_index',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _isExtraMeta = const VerificationMeta(
+    'isExtra',
+  );
+  @override
+  late final GeneratedColumn<bool> isExtra = GeneratedColumn<bool>(
+    'is_extra',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_extra" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _durationMsMeta = const VerificationMeta(
+    'durationMs',
+  );
+  @override
+  late final GeneratedColumn<int> durationMs = GeneratedColumn<int>(
+    'duration_ms',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _positionMsMeta = const VerificationMeta(
+    'positionMs',
+  );
+  @override
+  late final GeneratedColumn<int> positionMs = GeneratedColumn<int>(
+    'position_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _isWatchedMeta = const VerificationMeta(
+    'isWatched',
+  );
+  @override
+  late final GeneratedColumn<bool> isWatched = GeneratedColumn<bool>(
+    'is_watched',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_watched" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _lastPlayedAtMeta = const VerificationMeta(
+    'lastPlayedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> lastPlayedAt = GeneratedColumn<DateTime>(
+    'last_played_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _isMissingMeta = const VerificationMeta(
+    'isMissing',
+  );
+  @override
+  late final GeneratedColumn<bool> isMissing = GeneratedColumn<bool>(
+    'is_missing',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_missing" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    animeId,
+    groupKey,
+    relPath,
+    fileName,
+    fileSize,
+    episodeNumber,
+    sortIndex,
+    isExtra,
+    durationMs,
+    positionMs,
+    isWatched,
+    lastPlayedAt,
+    isMissing,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'episode';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<EpisodeRecord> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('anime_id')) {
+      context.handle(
+        _animeIdMeta,
+        animeId.isAcceptableOrUnknown(data['anime_id']!, _animeIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_animeIdMeta);
+    }
+    if (data.containsKey('group_key')) {
+      context.handle(
+        _groupKeyMeta,
+        groupKey.isAcceptableOrUnknown(data['group_key']!, _groupKeyMeta),
+      );
+    }
+    if (data.containsKey('rel_path')) {
+      context.handle(
+        _relPathMeta,
+        relPath.isAcceptableOrUnknown(data['rel_path']!, _relPathMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_relPathMeta);
+    }
+    if (data.containsKey('file_name')) {
+      context.handle(
+        _fileNameMeta,
+        fileName.isAcceptableOrUnknown(data['file_name']!, _fileNameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_fileNameMeta);
+    }
+    if (data.containsKey('file_size')) {
+      context.handle(
+        _fileSizeMeta,
+        fileSize.isAcceptableOrUnknown(data['file_size']!, _fileSizeMeta),
+      );
+    }
+    if (data.containsKey('episode_number')) {
+      context.handle(
+        _episodeNumberMeta,
+        episodeNumber.isAcceptableOrUnknown(
+          data['episode_number']!,
+          _episodeNumberMeta,
+        ),
+      );
+    }
+    if (data.containsKey('sort_index')) {
+      context.handle(
+        _sortIndexMeta,
+        sortIndex.isAcceptableOrUnknown(data['sort_index']!, _sortIndexMeta),
+      );
+    }
+    if (data.containsKey('is_extra')) {
+      context.handle(
+        _isExtraMeta,
+        isExtra.isAcceptableOrUnknown(data['is_extra']!, _isExtraMeta),
+      );
+    }
+    if (data.containsKey('duration_ms')) {
+      context.handle(
+        _durationMsMeta,
+        durationMs.isAcceptableOrUnknown(data['duration_ms']!, _durationMsMeta),
+      );
+    }
+    if (data.containsKey('position_ms')) {
+      context.handle(
+        _positionMsMeta,
+        positionMs.isAcceptableOrUnknown(data['position_ms']!, _positionMsMeta),
+      );
+    }
+    if (data.containsKey('is_watched')) {
+      context.handle(
+        _isWatchedMeta,
+        isWatched.isAcceptableOrUnknown(data['is_watched']!, _isWatchedMeta),
+      );
+    }
+    if (data.containsKey('last_played_at')) {
+      context.handle(
+        _lastPlayedAtMeta,
+        lastPlayedAt.isAcceptableOrUnknown(
+          data['last_played_at']!,
+          _lastPlayedAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('is_missing')) {
+      context.handle(
+        _isMissingMeta,
+        isMissing.isAcceptableOrUnknown(data['is_missing']!, _isMissingMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  List<Set<GeneratedColumn>> get uniqueKeys => [
+    {animeId, relPath},
+  ];
+  @override
+  EpisodeRecord map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return EpisodeRecord(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      animeId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}anime_id'],
+      )!,
+      groupKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}group_key'],
+      )!,
+      relPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}rel_path'],
+      )!,
+      fileName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}file_name'],
+      )!,
+      fileSize: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}file_size'],
+      )!,
+      episodeNumber: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}episode_number'],
+      ),
+      sortIndex: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sort_index'],
+      )!,
+      isExtra: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_extra'],
+      )!,
+      durationMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}duration_ms'],
+      ),
+      positionMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}position_ms'],
+      )!,
+      isWatched: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_watched'],
+      )!,
+      lastPlayedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}last_played_at'],
+      ),
+      isMissing: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_missing'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $EpisodeTableTable createAlias(String alias) {
+    return $EpisodeTableTable(attachedDatabase, alias);
+  }
+}
+
+class EpisodeRecord extends DataClass implements Insertable<EpisodeRecord> {
+  final int id;
+  final int animeId;
+
+  /// First-level subfolder name relative to the anime folder, or `''` for
+  /// files stored directly in the anime folder (shown as "Main").
+  final String groupKey;
+
+  /// Path relative to the anime folder, always using forward slashes.
+  final String relPath;
+  final String fileName;
+  final int fileSize;
+  final double? episodeNumber;
+  final int sortIndex;
+  final bool isExtra;
+  final int? durationMs;
+  final int positionMs;
+  final bool isWatched;
+  final DateTime? lastPlayedAt;
+  final bool isMissing;
+  final DateTime createdAt;
+  const EpisodeRecord({
+    required this.id,
+    required this.animeId,
+    required this.groupKey,
+    required this.relPath,
+    required this.fileName,
+    required this.fileSize,
+    this.episodeNumber,
+    required this.sortIndex,
+    required this.isExtra,
+    this.durationMs,
+    required this.positionMs,
+    required this.isWatched,
+    this.lastPlayedAt,
+    required this.isMissing,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['anime_id'] = Variable<int>(animeId);
+    map['group_key'] = Variable<String>(groupKey);
+    map['rel_path'] = Variable<String>(relPath);
+    map['file_name'] = Variable<String>(fileName);
+    map['file_size'] = Variable<int>(fileSize);
+    if (!nullToAbsent || episodeNumber != null) {
+      map['episode_number'] = Variable<double>(episodeNumber);
+    }
+    map['sort_index'] = Variable<int>(sortIndex);
+    map['is_extra'] = Variable<bool>(isExtra);
+    if (!nullToAbsent || durationMs != null) {
+      map['duration_ms'] = Variable<int>(durationMs);
+    }
+    map['position_ms'] = Variable<int>(positionMs);
+    map['is_watched'] = Variable<bool>(isWatched);
+    if (!nullToAbsent || lastPlayedAt != null) {
+      map['last_played_at'] = Variable<DateTime>(lastPlayedAt);
+    }
+    map['is_missing'] = Variable<bool>(isMissing);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  EpisodeTableCompanion toCompanion(bool nullToAbsent) {
+    return EpisodeTableCompanion(
+      id: Value(id),
+      animeId: Value(animeId),
+      groupKey: Value(groupKey),
+      relPath: Value(relPath),
+      fileName: Value(fileName),
+      fileSize: Value(fileSize),
+      episodeNumber: episodeNumber == null && nullToAbsent
+          ? const Value.absent()
+          : Value(episodeNumber),
+      sortIndex: Value(sortIndex),
+      isExtra: Value(isExtra),
+      durationMs: durationMs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(durationMs),
+      positionMs: Value(positionMs),
+      isWatched: Value(isWatched),
+      lastPlayedAt: lastPlayedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastPlayedAt),
+      isMissing: Value(isMissing),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory EpisodeRecord.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return EpisodeRecord(
+      id: serializer.fromJson<int>(json['id']),
+      animeId: serializer.fromJson<int>(json['animeId']),
+      groupKey: serializer.fromJson<String>(json['groupKey']),
+      relPath: serializer.fromJson<String>(json['relPath']),
+      fileName: serializer.fromJson<String>(json['fileName']),
+      fileSize: serializer.fromJson<int>(json['fileSize']),
+      episodeNumber: serializer.fromJson<double?>(json['episodeNumber']),
+      sortIndex: serializer.fromJson<int>(json['sortIndex']),
+      isExtra: serializer.fromJson<bool>(json['isExtra']),
+      durationMs: serializer.fromJson<int?>(json['durationMs']),
+      positionMs: serializer.fromJson<int>(json['positionMs']),
+      isWatched: serializer.fromJson<bool>(json['isWatched']),
+      lastPlayedAt: serializer.fromJson<DateTime?>(json['lastPlayedAt']),
+      isMissing: serializer.fromJson<bool>(json['isMissing']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'animeId': serializer.toJson<int>(animeId),
+      'groupKey': serializer.toJson<String>(groupKey),
+      'relPath': serializer.toJson<String>(relPath),
+      'fileName': serializer.toJson<String>(fileName),
+      'fileSize': serializer.toJson<int>(fileSize),
+      'episodeNumber': serializer.toJson<double?>(episodeNumber),
+      'sortIndex': serializer.toJson<int>(sortIndex),
+      'isExtra': serializer.toJson<bool>(isExtra),
+      'durationMs': serializer.toJson<int?>(durationMs),
+      'positionMs': serializer.toJson<int>(positionMs),
+      'isWatched': serializer.toJson<bool>(isWatched),
+      'lastPlayedAt': serializer.toJson<DateTime?>(lastPlayedAt),
+      'isMissing': serializer.toJson<bool>(isMissing),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  EpisodeRecord copyWith({
+    int? id,
+    int? animeId,
+    String? groupKey,
+    String? relPath,
+    String? fileName,
+    int? fileSize,
+    Value<double?> episodeNumber = const Value.absent(),
+    int? sortIndex,
+    bool? isExtra,
+    Value<int?> durationMs = const Value.absent(),
+    int? positionMs,
+    bool? isWatched,
+    Value<DateTime?> lastPlayedAt = const Value.absent(),
+    bool? isMissing,
+    DateTime? createdAt,
+  }) => EpisodeRecord(
+    id: id ?? this.id,
+    animeId: animeId ?? this.animeId,
+    groupKey: groupKey ?? this.groupKey,
+    relPath: relPath ?? this.relPath,
+    fileName: fileName ?? this.fileName,
+    fileSize: fileSize ?? this.fileSize,
+    episodeNumber: episodeNumber.present
+        ? episodeNumber.value
+        : this.episodeNumber,
+    sortIndex: sortIndex ?? this.sortIndex,
+    isExtra: isExtra ?? this.isExtra,
+    durationMs: durationMs.present ? durationMs.value : this.durationMs,
+    positionMs: positionMs ?? this.positionMs,
+    isWatched: isWatched ?? this.isWatched,
+    lastPlayedAt: lastPlayedAt.present ? lastPlayedAt.value : this.lastPlayedAt,
+    isMissing: isMissing ?? this.isMissing,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  EpisodeRecord copyWithCompanion(EpisodeTableCompanion data) {
+    return EpisodeRecord(
+      id: data.id.present ? data.id.value : this.id,
+      animeId: data.animeId.present ? data.animeId.value : this.animeId,
+      groupKey: data.groupKey.present ? data.groupKey.value : this.groupKey,
+      relPath: data.relPath.present ? data.relPath.value : this.relPath,
+      fileName: data.fileName.present ? data.fileName.value : this.fileName,
+      fileSize: data.fileSize.present ? data.fileSize.value : this.fileSize,
+      episodeNumber: data.episodeNumber.present
+          ? data.episodeNumber.value
+          : this.episodeNumber,
+      sortIndex: data.sortIndex.present ? data.sortIndex.value : this.sortIndex,
+      isExtra: data.isExtra.present ? data.isExtra.value : this.isExtra,
+      durationMs: data.durationMs.present
+          ? data.durationMs.value
+          : this.durationMs,
+      positionMs: data.positionMs.present
+          ? data.positionMs.value
+          : this.positionMs,
+      isWatched: data.isWatched.present ? data.isWatched.value : this.isWatched,
+      lastPlayedAt: data.lastPlayedAt.present
+          ? data.lastPlayedAt.value
+          : this.lastPlayedAt,
+      isMissing: data.isMissing.present ? data.isMissing.value : this.isMissing,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EpisodeRecord(')
+          ..write('id: $id, ')
+          ..write('animeId: $animeId, ')
+          ..write('groupKey: $groupKey, ')
+          ..write('relPath: $relPath, ')
+          ..write('fileName: $fileName, ')
+          ..write('fileSize: $fileSize, ')
+          ..write('episodeNumber: $episodeNumber, ')
+          ..write('sortIndex: $sortIndex, ')
+          ..write('isExtra: $isExtra, ')
+          ..write('durationMs: $durationMs, ')
+          ..write('positionMs: $positionMs, ')
+          ..write('isWatched: $isWatched, ')
+          ..write('lastPlayedAt: $lastPlayedAt, ')
+          ..write('isMissing: $isMissing, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    animeId,
+    groupKey,
+    relPath,
+    fileName,
+    fileSize,
+    episodeNumber,
+    sortIndex,
+    isExtra,
+    durationMs,
+    positionMs,
+    isWatched,
+    lastPlayedAt,
+    isMissing,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is EpisodeRecord &&
+          other.id == this.id &&
+          other.animeId == this.animeId &&
+          other.groupKey == this.groupKey &&
+          other.relPath == this.relPath &&
+          other.fileName == this.fileName &&
+          other.fileSize == this.fileSize &&
+          other.episodeNumber == this.episodeNumber &&
+          other.sortIndex == this.sortIndex &&
+          other.isExtra == this.isExtra &&
+          other.durationMs == this.durationMs &&
+          other.positionMs == this.positionMs &&
+          other.isWatched == this.isWatched &&
+          other.lastPlayedAt == this.lastPlayedAt &&
+          other.isMissing == this.isMissing &&
+          other.createdAt == this.createdAt);
+}
+
+class EpisodeTableCompanion extends UpdateCompanion<EpisodeRecord> {
+  final Value<int> id;
+  final Value<int> animeId;
+  final Value<String> groupKey;
+  final Value<String> relPath;
+  final Value<String> fileName;
+  final Value<int> fileSize;
+  final Value<double?> episodeNumber;
+  final Value<int> sortIndex;
+  final Value<bool> isExtra;
+  final Value<int?> durationMs;
+  final Value<int> positionMs;
+  final Value<bool> isWatched;
+  final Value<DateTime?> lastPlayedAt;
+  final Value<bool> isMissing;
+  final Value<DateTime> createdAt;
+  const EpisodeTableCompanion({
+    this.id = const Value.absent(),
+    this.animeId = const Value.absent(),
+    this.groupKey = const Value.absent(),
+    this.relPath = const Value.absent(),
+    this.fileName = const Value.absent(),
+    this.fileSize = const Value.absent(),
+    this.episodeNumber = const Value.absent(),
+    this.sortIndex = const Value.absent(),
+    this.isExtra = const Value.absent(),
+    this.durationMs = const Value.absent(),
+    this.positionMs = const Value.absent(),
+    this.isWatched = const Value.absent(),
+    this.lastPlayedAt = const Value.absent(),
+    this.isMissing = const Value.absent(),
+    this.createdAt = const Value.absent(),
+  });
+  EpisodeTableCompanion.insert({
+    this.id = const Value.absent(),
+    required int animeId,
+    this.groupKey = const Value.absent(),
+    required String relPath,
+    required String fileName,
+    this.fileSize = const Value.absent(),
+    this.episodeNumber = const Value.absent(),
+    this.sortIndex = const Value.absent(),
+    this.isExtra = const Value.absent(),
+    this.durationMs = const Value.absent(),
+    this.positionMs = const Value.absent(),
+    this.isWatched = const Value.absent(),
+    this.lastPlayedAt = const Value.absent(),
+    this.isMissing = const Value.absent(),
+    required DateTime createdAt,
+  }) : animeId = Value(animeId),
+       relPath = Value(relPath),
+       fileName = Value(fileName),
+       createdAt = Value(createdAt);
+  static Insertable<EpisodeRecord> custom({
+    Expression<int>? id,
+    Expression<int>? animeId,
+    Expression<String>? groupKey,
+    Expression<String>? relPath,
+    Expression<String>? fileName,
+    Expression<int>? fileSize,
+    Expression<double>? episodeNumber,
+    Expression<int>? sortIndex,
+    Expression<bool>? isExtra,
+    Expression<int>? durationMs,
+    Expression<int>? positionMs,
+    Expression<bool>? isWatched,
+    Expression<DateTime>? lastPlayedAt,
+    Expression<bool>? isMissing,
+    Expression<DateTime>? createdAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (animeId != null) 'anime_id': animeId,
+      if (groupKey != null) 'group_key': groupKey,
+      if (relPath != null) 'rel_path': relPath,
+      if (fileName != null) 'file_name': fileName,
+      if (fileSize != null) 'file_size': fileSize,
+      if (episodeNumber != null) 'episode_number': episodeNumber,
+      if (sortIndex != null) 'sort_index': sortIndex,
+      if (isExtra != null) 'is_extra': isExtra,
+      if (durationMs != null) 'duration_ms': durationMs,
+      if (positionMs != null) 'position_ms': positionMs,
+      if (isWatched != null) 'is_watched': isWatched,
+      if (lastPlayedAt != null) 'last_played_at': lastPlayedAt,
+      if (isMissing != null) 'is_missing': isMissing,
+      if (createdAt != null) 'created_at': createdAt,
+    });
+  }
+
+  EpisodeTableCompanion copyWith({
+    Value<int>? id,
+    Value<int>? animeId,
+    Value<String>? groupKey,
+    Value<String>? relPath,
+    Value<String>? fileName,
+    Value<int>? fileSize,
+    Value<double?>? episodeNumber,
+    Value<int>? sortIndex,
+    Value<bool>? isExtra,
+    Value<int?>? durationMs,
+    Value<int>? positionMs,
+    Value<bool>? isWatched,
+    Value<DateTime?>? lastPlayedAt,
+    Value<bool>? isMissing,
+    Value<DateTime>? createdAt,
+  }) {
+    return EpisodeTableCompanion(
+      id: id ?? this.id,
+      animeId: animeId ?? this.animeId,
+      groupKey: groupKey ?? this.groupKey,
+      relPath: relPath ?? this.relPath,
+      fileName: fileName ?? this.fileName,
+      fileSize: fileSize ?? this.fileSize,
+      episodeNumber: episodeNumber ?? this.episodeNumber,
+      sortIndex: sortIndex ?? this.sortIndex,
+      isExtra: isExtra ?? this.isExtra,
+      durationMs: durationMs ?? this.durationMs,
+      positionMs: positionMs ?? this.positionMs,
+      isWatched: isWatched ?? this.isWatched,
+      lastPlayedAt: lastPlayedAt ?? this.lastPlayedAt,
+      isMissing: isMissing ?? this.isMissing,
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (animeId.present) {
+      map['anime_id'] = Variable<int>(animeId.value);
+    }
+    if (groupKey.present) {
+      map['group_key'] = Variable<String>(groupKey.value);
+    }
+    if (relPath.present) {
+      map['rel_path'] = Variable<String>(relPath.value);
+    }
+    if (fileName.present) {
+      map['file_name'] = Variable<String>(fileName.value);
+    }
+    if (fileSize.present) {
+      map['file_size'] = Variable<int>(fileSize.value);
+    }
+    if (episodeNumber.present) {
+      map['episode_number'] = Variable<double>(episodeNumber.value);
+    }
+    if (sortIndex.present) {
+      map['sort_index'] = Variable<int>(sortIndex.value);
+    }
+    if (isExtra.present) {
+      map['is_extra'] = Variable<bool>(isExtra.value);
+    }
+    if (durationMs.present) {
+      map['duration_ms'] = Variable<int>(durationMs.value);
+    }
+    if (positionMs.present) {
+      map['position_ms'] = Variable<int>(positionMs.value);
+    }
+    if (isWatched.present) {
+      map['is_watched'] = Variable<bool>(isWatched.value);
+    }
+    if (lastPlayedAt.present) {
+      map['last_played_at'] = Variable<DateTime>(lastPlayedAt.value);
+    }
+    if (isMissing.present) {
+      map['is_missing'] = Variable<bool>(isMissing.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EpisodeTableCompanion(')
+          ..write('id: $id, ')
+          ..write('animeId: $animeId, ')
+          ..write('groupKey: $groupKey, ')
+          ..write('relPath: $relPath, ')
+          ..write('fileName: $fileName, ')
+          ..write('fileSize: $fileSize, ')
+          ..write('episodeNumber: $episodeNumber, ')
+          ..write('sortIndex: $sortIndex, ')
+          ..write('isExtra: $isExtra, ')
+          ..write('durationMs: $durationMs, ')
+          ..write('positionMs: $positionMs, ')
+          ..write('isWatched: $isWatched, ')
+          ..write('lastPlayedAt: $lastPlayedAt, ')
+          ..write('isMissing: $isMissing, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $EpisodeGroupTableTable extends EpisodeGroupTable
+    with TableInfo<$EpisodeGroupTableTable, EpisodeGroupRecord> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $EpisodeGroupTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _animeIdMeta = const VerificationMeta(
+    'animeId',
+  );
+  @override
+  late final GeneratedColumn<int> animeId = GeneratedColumn<int>(
+    'anime_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES anime (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _groupKeyMeta = const VerificationMeta(
+    'groupKey',
+  );
+  @override
+  late final GeneratedColumn<String> groupKey = GeneratedColumn<String>(
+    'group_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _displayNameMeta = const VerificationMeta(
+    'displayName',
+  );
+  @override
+  late final GeneratedColumn<String> displayName = GeneratedColumn<String>(
+    'display_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _sortOrderMeta = const VerificationMeta(
+    'sortOrder',
+  );
+  @override
+  late final GeneratedColumn<int> sortOrder = GeneratedColumn<int>(
+    'sort_order',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    animeId,
+    groupKey,
+    displayName,
+    sortOrder,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'episode_group';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<EpisodeGroupRecord> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('anime_id')) {
+      context.handle(
+        _animeIdMeta,
+        animeId.isAcceptableOrUnknown(data['anime_id']!, _animeIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_animeIdMeta);
+    }
+    if (data.containsKey('group_key')) {
+      context.handle(
+        _groupKeyMeta,
+        groupKey.isAcceptableOrUnknown(data['group_key']!, _groupKeyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_groupKeyMeta);
+    }
+    if (data.containsKey('display_name')) {
+      context.handle(
+        _displayNameMeta,
+        displayName.isAcceptableOrUnknown(
+          data['display_name']!,
+          _displayNameMeta,
+        ),
+      );
+    }
+    if (data.containsKey('sort_order')) {
+      context.handle(
+        _sortOrderMeta,
+        sortOrder.isAcceptableOrUnknown(data['sort_order']!, _sortOrderMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {animeId, groupKey};
+  @override
+  EpisodeGroupRecord map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return EpisodeGroupRecord(
+      animeId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}anime_id'],
+      )!,
+      groupKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}group_key'],
+      )!,
+      displayName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}display_name'],
+      ),
+      sortOrder: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sort_order'],
+      )!,
+    );
+  }
+
+  @override
+  $EpisodeGroupTableTable createAlias(String alias) {
+    return $EpisodeGroupTableTable(attachedDatabase, alias);
+  }
+}
+
+class EpisodeGroupRecord extends DataClass
+    implements Insertable<EpisodeGroupRecord> {
+  final int animeId;
+  final String groupKey;
+  final String? displayName;
+  final int sortOrder;
+  const EpisodeGroupRecord({
+    required this.animeId,
+    required this.groupKey,
+    this.displayName,
+    required this.sortOrder,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['anime_id'] = Variable<int>(animeId);
+    map['group_key'] = Variable<String>(groupKey);
+    if (!nullToAbsent || displayName != null) {
+      map['display_name'] = Variable<String>(displayName);
+    }
+    map['sort_order'] = Variable<int>(sortOrder);
+    return map;
+  }
+
+  EpisodeGroupTableCompanion toCompanion(bool nullToAbsent) {
+    return EpisodeGroupTableCompanion(
+      animeId: Value(animeId),
+      groupKey: Value(groupKey),
+      displayName: displayName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(displayName),
+      sortOrder: Value(sortOrder),
+    );
+  }
+
+  factory EpisodeGroupRecord.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return EpisodeGroupRecord(
+      animeId: serializer.fromJson<int>(json['animeId']),
+      groupKey: serializer.fromJson<String>(json['groupKey']),
+      displayName: serializer.fromJson<String?>(json['displayName']),
+      sortOrder: serializer.fromJson<int>(json['sortOrder']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'animeId': serializer.toJson<int>(animeId),
+      'groupKey': serializer.toJson<String>(groupKey),
+      'displayName': serializer.toJson<String?>(displayName),
+      'sortOrder': serializer.toJson<int>(sortOrder),
+    };
+  }
+
+  EpisodeGroupRecord copyWith({
+    int? animeId,
+    String? groupKey,
+    Value<String?> displayName = const Value.absent(),
+    int? sortOrder,
+  }) => EpisodeGroupRecord(
+    animeId: animeId ?? this.animeId,
+    groupKey: groupKey ?? this.groupKey,
+    displayName: displayName.present ? displayName.value : this.displayName,
+    sortOrder: sortOrder ?? this.sortOrder,
+  );
+  EpisodeGroupRecord copyWithCompanion(EpisodeGroupTableCompanion data) {
+    return EpisodeGroupRecord(
+      animeId: data.animeId.present ? data.animeId.value : this.animeId,
+      groupKey: data.groupKey.present ? data.groupKey.value : this.groupKey,
+      displayName: data.displayName.present
+          ? data.displayName.value
+          : this.displayName,
+      sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EpisodeGroupRecord(')
+          ..write('animeId: $animeId, ')
+          ..write('groupKey: $groupKey, ')
+          ..write('displayName: $displayName, ')
+          ..write('sortOrder: $sortOrder')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(animeId, groupKey, displayName, sortOrder);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is EpisodeGroupRecord &&
+          other.animeId == this.animeId &&
+          other.groupKey == this.groupKey &&
+          other.displayName == this.displayName &&
+          other.sortOrder == this.sortOrder);
+}
+
+class EpisodeGroupTableCompanion extends UpdateCompanion<EpisodeGroupRecord> {
+  final Value<int> animeId;
+  final Value<String> groupKey;
+  final Value<String?> displayName;
+  final Value<int> sortOrder;
+  final Value<int> rowid;
+  const EpisodeGroupTableCompanion({
+    this.animeId = const Value.absent(),
+    this.groupKey = const Value.absent(),
+    this.displayName = const Value.absent(),
+    this.sortOrder = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  EpisodeGroupTableCompanion.insert({
+    required int animeId,
+    required String groupKey,
+    this.displayName = const Value.absent(),
+    this.sortOrder = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : animeId = Value(animeId),
+       groupKey = Value(groupKey);
+  static Insertable<EpisodeGroupRecord> custom({
+    Expression<int>? animeId,
+    Expression<String>? groupKey,
+    Expression<String>? displayName,
+    Expression<int>? sortOrder,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (animeId != null) 'anime_id': animeId,
+      if (groupKey != null) 'group_key': groupKey,
+      if (displayName != null) 'display_name': displayName,
+      if (sortOrder != null) 'sort_order': sortOrder,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  EpisodeGroupTableCompanion copyWith({
+    Value<int>? animeId,
+    Value<String>? groupKey,
+    Value<String?>? displayName,
+    Value<int>? sortOrder,
+    Value<int>? rowid,
+  }) {
+    return EpisodeGroupTableCompanion(
+      animeId: animeId ?? this.animeId,
+      groupKey: groupKey ?? this.groupKey,
+      displayName: displayName ?? this.displayName,
+      sortOrder: sortOrder ?? this.sortOrder,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (animeId.present) {
+      map['anime_id'] = Variable<int>(animeId.value);
+    }
+    if (groupKey.present) {
+      map['group_key'] = Variable<String>(groupKey.value);
+    }
+    if (displayName.present) {
+      map['display_name'] = Variable<String>(displayName.value);
+    }
+    if (sortOrder.present) {
+      map['sort_order'] = Variable<int>(sortOrder.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EpisodeGroupTableCompanion(')
+          ..write('animeId: $animeId, ')
+          ..write('groupKey: $groupKey, ')
+          ..write('displayName: $displayName, ')
+          ..write('sortOrder: $sortOrder, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $SettingTableTable extends SettingTable
     with TableInfo<$SettingTableTable, SettingEntry> {
   @override
@@ -1955,6 +3196,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $HomeTabTableTable homeTabTable = $HomeTabTableTable(this);
   late final $AnimeHomeTabTableTable animeHomeTabTable =
       $AnimeHomeTabTableTable(this);
+  late final $EpisodeTableTable episodeTable = $EpisodeTableTable(this);
+  late final $EpisodeGroupTableTable episodeGroupTable =
+      $EpisodeGroupTableTable(this);
   late final $SettingTableTable settingTable = $SettingTableTable(this);
   late final Index idxAnimeTitle = Index(
     'idx_anime_title',
@@ -1963,6 +3207,14 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final Index idxAnimeFavorite = Index(
     'idx_anime_favorite',
     'CREATE INDEX idx_anime_favorite ON anime (is_favorite)',
+  );
+  late final Index idxEpisodeAnime = Index(
+    'idx_episode_anime',
+    'CREATE INDEX idx_episode_anime ON episode (anime_id, group_key, sort_index)',
+  );
+  late final Index idxEpisodeLastPlayed = Index(
+    'idx_episode_last_played',
+    'CREATE INDEX idx_episode_last_played ON episode (last_played_at DESC)',
   );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
@@ -1974,9 +3226,13 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     animeCategoryTable,
     homeTabTable,
     animeHomeTabTable,
+    episodeTable,
+    episodeGroupTable,
     settingTable,
     idxAnimeTitle,
     idxAnimeFavorite,
+    idxEpisodeAnime,
+    idxEpisodeLastPlayed,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -2007,6 +3263,20 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('anime_home_tab', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'anime',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('episode', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'anime',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('episode_group', kind: UpdateKind.delete)],
     ),
   ]);
   @override
@@ -2085,6 +3355,45 @@ final class $$AnimeTableTableReferences
 
     final cache = $_typedResult.readTableOrNull(
       _animeHomeTabTableRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$EpisodeTableTable, List<EpisodeRecord>>
+  _episodeTableRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.episodeTable,
+    aliasName: 'anime__id__episode__anime_id',
+  );
+
+  $$EpisodeTableTableProcessedTableManager get episodeTableRefs {
+    final manager = $$EpisodeTableTableTableManager(
+      $_db,
+      $_db.episodeTable,
+    ).filter((f) => f.animeId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_episodeTableRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$EpisodeGroupTableTable, List<EpisodeGroupRecord>>
+  _episodeGroupTableRefsTable(_$AppDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.episodeGroupTable,
+        aliasName: 'anime__id__episode_group__anime_id',
+      );
+
+  $$EpisodeGroupTableTableProcessedTableManager get episodeGroupTableRefs {
+    final manager = $$EpisodeGroupTableTableTableManager(
+      $_db,
+      $_db.episodeGroupTable,
+    ).filter((f) => f.animeId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _episodeGroupTableRefsTable($_db),
     );
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: cache),
@@ -2207,6 +3516,56 @@ class $$AnimeTableTableFilterComposer
           }) => $$AnimeHomeTabTableTableFilterComposer(
             $db: $db,
             $table: $db.animeHomeTabTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> episodeTableRefs(
+    Expression<bool> Function($$EpisodeTableTableFilterComposer f) f,
+  ) {
+    final $$EpisodeTableTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.episodeTable,
+      getReferencedColumn: (t) => t.animeId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$EpisodeTableTableFilterComposer(
+            $db: $db,
+            $table: $db.episodeTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> episodeGroupTableRefs(
+    Expression<bool> Function($$EpisodeGroupTableTableFilterComposer f) f,
+  ) {
+    final $$EpisodeGroupTableTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.episodeGroupTable,
+      getReferencedColumn: (t) => t.animeId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$EpisodeGroupTableTableFilterComposer(
+            $db: $db,
+            $table: $db.episodeGroupTable,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -2409,6 +3768,57 @@ class $$AnimeTableTableAnnotationComposer
         );
     return f(composer);
   }
+
+  Expression<T> episodeTableRefs<T extends Object>(
+    Expression<T> Function($$EpisodeTableTableAnnotationComposer a) f,
+  ) {
+    final $$EpisodeTableTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.episodeTable,
+      getReferencedColumn: (t) => t.animeId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$EpisodeTableTableAnnotationComposer(
+            $db: $db,
+            $table: $db.episodeTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<T> episodeGroupTableRefs<T extends Object>(
+    Expression<T> Function($$EpisodeGroupTableTableAnnotationComposer a) f,
+  ) {
+    final $$EpisodeGroupTableTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.id,
+          referencedTable: $db.episodeGroupTable,
+          getReferencedColumn: (t) => t.animeId,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$EpisodeGroupTableTableAnnotationComposer(
+                $db: $db,
+                $table: $db.episodeGroupTable,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
 }
 
 class $$AnimeTableTableTableManager
@@ -2427,6 +3837,8 @@ class $$AnimeTableTableTableManager
           PrefetchHooks Function({
             bool animeCategoryTableRefs,
             bool animeHomeTabTableRefs,
+            bool episodeTableRefs,
+            bool episodeGroupTableRefs,
           })
         > {
   $$AnimeTableTableTableManager(_$AppDatabase db, $AnimeTableTable table)
@@ -2512,12 +3924,16 @@ class $$AnimeTableTableTableManager
               ({
                 animeCategoryTableRefs = false,
                 animeHomeTabTableRefs = false,
+                episodeTableRefs = false,
+                episodeGroupTableRefs = false,
               }) {
                 return PrefetchHooks(
                   db: db,
                   explicitlyWatchedTables: [
                     if (animeCategoryTableRefs) db.animeCategoryTable,
                     if (animeHomeTabTableRefs) db.animeHomeTabTable,
+                    if (episodeTableRefs) db.episodeTable,
+                    if (episodeGroupTableRefs) db.episodeGroupTable,
                   ],
                   addJoins: null,
                   getPrefetchedDataCallback: (items) async {
@@ -2562,6 +3978,46 @@ class $$AnimeTableTableTableManager
                           referencedColumn: 'anime_id',
                           typedResults: items,
                         ),
+                      if (episodeTableRefs)
+                        await $_getPrefetchedDataByColumns<
+                          AnimeRecord,
+                          $AnimeTableTable,
+                          EpisodeRecord,
+                          $EpisodeTableTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$AnimeTableTableReferences
+                              ._episodeTableRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$AnimeTableTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).episodeTableRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'anime_id',
+                          typedResults: items,
+                        ),
+                      if (episodeGroupTableRefs)
+                        await $_getPrefetchedDataByColumns<
+                          AnimeRecord,
+                          $AnimeTableTable,
+                          EpisodeGroupRecord,
+                          $EpisodeGroupTableTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$AnimeTableTableReferences
+                              ._episodeGroupTableRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$AnimeTableTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).episodeGroupTableRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'anime_id',
+                          typedResults: items,
+                        ),
                     ];
                   },
                 );
@@ -2585,6 +4041,8 @@ typedef $$AnimeTableTableProcessedTableManager =
       PrefetchHooks Function({
         bool animeCategoryTableRefs,
         bool animeHomeTabTableRefs,
+        bool episodeTableRefs,
+        bool episodeGroupTableRefs,
       })
     >;
 typedef $$CategoryTableTableCreateCompanionBuilder =
@@ -3218,12 +4676,14 @@ typedef $$HomeTabTableTableCreateCompanionBuilder =
       Value<int> id,
       required String name,
       Value<int> sortOrder,
+      Value<bool> isDefault,
     });
 typedef $$HomeTabTableTableUpdateCompanionBuilder =
     HomeTabTableCompanion Function({
       Value<int> id,
       Value<String> name,
       Value<int> sortOrder,
+      Value<bool> isDefault,
     });
 
 final class $$HomeTabTableTableReferences
@@ -3276,6 +4736,11 @@ class $$HomeTabTableTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<bool> get isDefault => $composableBuilder(
+    column: $table.isDefault,
+    builder: (column) => ColumnFilters(column),
+  );
+
   Expression<bool> animeHomeTabTableRefs(
     Expression<bool> Function($$AnimeHomeTabTableTableFilterComposer f) f,
   ) {
@@ -3325,6 +4790,11 @@ class $$HomeTabTableTableOrderingComposer
     column: $table.sortOrder,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get isDefault => $composableBuilder(
+    column: $table.isDefault,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$HomeTabTableTableAnnotationComposer
@@ -3344,6 +4814,9 @@ class $$HomeTabTableTableAnnotationComposer
 
   GeneratedColumn<int> get sortOrder =>
       $composableBuilder(column: $table.sortOrder, builder: (column) => column);
+
+  GeneratedColumn<bool> get isDefault =>
+      $composableBuilder(column: $table.isDefault, builder: (column) => column);
 
   Expression<T> animeHomeTabTableRefs<T extends Object>(
     Expression<T> Function($$AnimeHomeTabTableTableAnnotationComposer a) f,
@@ -3398,20 +4871,29 @@ class $$HomeTabTableTableTableManager
               $$HomeTabTableTableOrderingComposer($db: db, $table: table),
           createComputedFieldComposer: () =>
               $$HomeTabTableTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback: ({
-            Value<int> id = const Value.absent(),
-            Value<String> name = const Value.absent(),
-            Value<int> sortOrder = const Value.absent(),
-          }) => HomeTabTableCompanion(id: id, name: name, sortOrder: sortOrder),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<int> sortOrder = const Value.absent(),
+                Value<bool> isDefault = const Value.absent(),
+              }) => HomeTabTableCompanion(
+                id: id,
+                name: name,
+                sortOrder: sortOrder,
+                isDefault: isDefault,
+              ),
           createCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
                 required String name,
                 Value<int> sortOrder = const Value.absent(),
+                Value<bool> isDefault = const Value.absent(),
               }) => HomeTabTableCompanion.insert(
                 id: id,
                 name: name,
                 sortOrder: sortOrder,
+                isDefault: isDefault,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -3828,6 +5310,827 @@ typedef $$AnimeHomeTabTableTableProcessedTableManager =
       AnimeHomeTabLink,
       PrefetchHooks Function({bool animeId, bool homeTabId})
     >;
+typedef $$EpisodeTableTableCreateCompanionBuilder =
+    EpisodeTableCompanion Function({
+      Value<int> id,
+      required int animeId,
+      Value<String> groupKey,
+      required String relPath,
+      required String fileName,
+      Value<int> fileSize,
+      Value<double?> episodeNumber,
+      Value<int> sortIndex,
+      Value<bool> isExtra,
+      Value<int?> durationMs,
+      Value<int> positionMs,
+      Value<bool> isWatched,
+      Value<DateTime?> lastPlayedAt,
+      Value<bool> isMissing,
+      required DateTime createdAt,
+    });
+typedef $$EpisodeTableTableUpdateCompanionBuilder =
+    EpisodeTableCompanion Function({
+      Value<int> id,
+      Value<int> animeId,
+      Value<String> groupKey,
+      Value<String> relPath,
+      Value<String> fileName,
+      Value<int> fileSize,
+      Value<double?> episodeNumber,
+      Value<int> sortIndex,
+      Value<bool> isExtra,
+      Value<int?> durationMs,
+      Value<int> positionMs,
+      Value<bool> isWatched,
+      Value<DateTime?> lastPlayedAt,
+      Value<bool> isMissing,
+      Value<DateTime> createdAt,
+    });
+
+final class $$EpisodeTableTableReferences
+    extends BaseReferences<_$AppDatabase, $EpisodeTableTable, EpisodeRecord> {
+  $$EpisodeTableTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $AnimeTableTable _animeIdTable(_$AppDatabase db) =>
+      db.animeTable.createAlias('episode__anime_id__anime__id');
+
+  $$AnimeTableTableProcessedTableManager get animeId {
+    final $_column = $_itemColumn<int>('anime_id')!;
+
+    final manager = $$AnimeTableTableTableManager(
+      $_db,
+      $_db.animeTable,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_animeIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$EpisodeTableTableFilterComposer
+    extends Composer<_$AppDatabase, $EpisodeTableTable> {
+  $$EpisodeTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get groupKey => $composableBuilder(
+    column: $table.groupKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get relPath => $composableBuilder(
+    column: $table.relPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get fileName => $composableBuilder(
+    column: $table.fileName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get fileSize => $composableBuilder(
+    column: $table.fileSize,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get episodeNumber => $composableBuilder(
+    column: $table.episodeNumber,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sortIndex => $composableBuilder(
+    column: $table.sortIndex,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isExtra => $composableBuilder(
+    column: $table.isExtra,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get durationMs => $composableBuilder(
+    column: $table.durationMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get positionMs => $composableBuilder(
+    column: $table.positionMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isWatched => $composableBuilder(
+    column: $table.isWatched,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get lastPlayedAt => $composableBuilder(
+    column: $table.lastPlayedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isMissing => $composableBuilder(
+    column: $table.isMissing,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$AnimeTableTableFilterComposer get animeId {
+    final $$AnimeTableTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.animeId,
+      referencedTable: $db.animeTable,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$AnimeTableTableFilterComposer(
+            $db: $db,
+            $table: $db.animeTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$EpisodeTableTableOrderingComposer
+    extends Composer<_$AppDatabase, $EpisodeTableTable> {
+  $$EpisodeTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get groupKey => $composableBuilder(
+    column: $table.groupKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get relPath => $composableBuilder(
+    column: $table.relPath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get fileName => $composableBuilder(
+    column: $table.fileName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get fileSize => $composableBuilder(
+    column: $table.fileSize,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get episodeNumber => $composableBuilder(
+    column: $table.episodeNumber,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sortIndex => $composableBuilder(
+    column: $table.sortIndex,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isExtra => $composableBuilder(
+    column: $table.isExtra,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get durationMs => $composableBuilder(
+    column: $table.durationMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get positionMs => $composableBuilder(
+    column: $table.positionMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isWatched => $composableBuilder(
+    column: $table.isWatched,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get lastPlayedAt => $composableBuilder(
+    column: $table.lastPlayedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isMissing => $composableBuilder(
+    column: $table.isMissing,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$AnimeTableTableOrderingComposer get animeId {
+    final $$AnimeTableTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.animeId,
+      referencedTable: $db.animeTable,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$AnimeTableTableOrderingComposer(
+            $db: $db,
+            $table: $db.animeTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$EpisodeTableTableAnnotationComposer
+    extends Composer<_$AppDatabase, $EpisodeTableTable> {
+  $$EpisodeTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get groupKey =>
+      $composableBuilder(column: $table.groupKey, builder: (column) => column);
+
+  GeneratedColumn<String> get relPath =>
+      $composableBuilder(column: $table.relPath, builder: (column) => column);
+
+  GeneratedColumn<String> get fileName =>
+      $composableBuilder(column: $table.fileName, builder: (column) => column);
+
+  GeneratedColumn<int> get fileSize =>
+      $composableBuilder(column: $table.fileSize, builder: (column) => column);
+
+  GeneratedColumn<double> get episodeNumber => $composableBuilder(
+    column: $table.episodeNumber,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get sortIndex =>
+      $composableBuilder(column: $table.sortIndex, builder: (column) => column);
+
+  GeneratedColumn<bool> get isExtra =>
+      $composableBuilder(column: $table.isExtra, builder: (column) => column);
+
+  GeneratedColumn<int> get durationMs => $composableBuilder(
+    column: $table.durationMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get positionMs => $composableBuilder(
+    column: $table.positionMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get isWatched =>
+      $composableBuilder(column: $table.isWatched, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get lastPlayedAt => $composableBuilder(
+    column: $table.lastPlayedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get isMissing =>
+      $composableBuilder(column: $table.isMissing, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  $$AnimeTableTableAnnotationComposer get animeId {
+    final $$AnimeTableTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.animeId,
+      referencedTable: $db.animeTable,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$AnimeTableTableAnnotationComposer(
+            $db: $db,
+            $table: $db.animeTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$EpisodeTableTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $EpisodeTableTable,
+          EpisodeRecord,
+          $$EpisodeTableTableFilterComposer,
+          $$EpisodeTableTableOrderingComposer,
+          $$EpisodeTableTableAnnotationComposer,
+          $$EpisodeTableTableCreateCompanionBuilder,
+          $$EpisodeTableTableUpdateCompanionBuilder,
+          (EpisodeRecord, $$EpisodeTableTableReferences),
+          EpisodeRecord,
+          PrefetchHooks Function({bool animeId})
+        > {
+  $$EpisodeTableTableTableManager(_$AppDatabase db, $EpisodeTableTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$EpisodeTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$EpisodeTableTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$EpisodeTableTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<int> animeId = const Value.absent(),
+                Value<String> groupKey = const Value.absent(),
+                Value<String> relPath = const Value.absent(),
+                Value<String> fileName = const Value.absent(),
+                Value<int> fileSize = const Value.absent(),
+                Value<double?> episodeNumber = const Value.absent(),
+                Value<int> sortIndex = const Value.absent(),
+                Value<bool> isExtra = const Value.absent(),
+                Value<int?> durationMs = const Value.absent(),
+                Value<int> positionMs = const Value.absent(),
+                Value<bool> isWatched = const Value.absent(),
+                Value<DateTime?> lastPlayedAt = const Value.absent(),
+                Value<bool> isMissing = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+              }) => EpisodeTableCompanion(
+                id: id,
+                animeId: animeId,
+                groupKey: groupKey,
+                relPath: relPath,
+                fileName: fileName,
+                fileSize: fileSize,
+                episodeNumber: episodeNumber,
+                sortIndex: sortIndex,
+                isExtra: isExtra,
+                durationMs: durationMs,
+                positionMs: positionMs,
+                isWatched: isWatched,
+                lastPlayedAt: lastPlayedAt,
+                isMissing: isMissing,
+                createdAt: createdAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required int animeId,
+                Value<String> groupKey = const Value.absent(),
+                required String relPath,
+                required String fileName,
+                Value<int> fileSize = const Value.absent(),
+                Value<double?> episodeNumber = const Value.absent(),
+                Value<int> sortIndex = const Value.absent(),
+                Value<bool> isExtra = const Value.absent(),
+                Value<int?> durationMs = const Value.absent(),
+                Value<int> positionMs = const Value.absent(),
+                Value<bool> isWatched = const Value.absent(),
+                Value<DateTime?> lastPlayedAt = const Value.absent(),
+                Value<bool> isMissing = const Value.absent(),
+                required DateTime createdAt,
+              }) => EpisodeTableCompanion.insert(
+                id: id,
+                animeId: animeId,
+                groupKey: groupKey,
+                relPath: relPath,
+                fileName: fileName,
+                fileSize: fileSize,
+                episodeNumber: episodeNumber,
+                sortIndex: sortIndex,
+                isExtra: isExtra,
+                durationMs: durationMs,
+                positionMs: positionMs,
+                isWatched: isWatched,
+                lastPlayedAt: lastPlayedAt,
+                isMissing: isMissing,
+                createdAt: createdAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$EpisodeTableTable, EpisodeRecord>(table),
+                  $$EpisodeTableTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({animeId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (animeId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.animeId,
+                        referencedTable: $$EpisodeTableTableReferences
+                            ._animeIdTable(db),
+                        referencedColumn: $$EpisodeTableTableReferences
+                            ._animeIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$EpisodeTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $EpisodeTableTable,
+      EpisodeRecord,
+      $$EpisodeTableTableFilterComposer,
+      $$EpisodeTableTableOrderingComposer,
+      $$EpisodeTableTableAnnotationComposer,
+      $$EpisodeTableTableCreateCompanionBuilder,
+      $$EpisodeTableTableUpdateCompanionBuilder,
+      (EpisodeRecord, $$EpisodeTableTableReferences),
+      EpisodeRecord,
+      PrefetchHooks Function({bool animeId})
+    >;
+typedef $$EpisodeGroupTableTableCreateCompanionBuilder =
+    EpisodeGroupTableCompanion Function({
+      required int animeId,
+      required String groupKey,
+      Value<String?> displayName,
+      Value<int> sortOrder,
+      Value<int> rowid,
+    });
+typedef $$EpisodeGroupTableTableUpdateCompanionBuilder =
+    EpisodeGroupTableCompanion Function({
+      Value<int> animeId,
+      Value<String> groupKey,
+      Value<String?> displayName,
+      Value<int> sortOrder,
+      Value<int> rowid,
+    });
+
+final class $$EpisodeGroupTableTableReferences
+    extends
+        BaseReferences<
+          _$AppDatabase,
+          $EpisodeGroupTableTable,
+          EpisodeGroupRecord
+        > {
+  $$EpisodeGroupTableTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $AnimeTableTable _animeIdTable(_$AppDatabase db) =>
+      db.animeTable.createAlias('episode_group__anime_id__anime__id');
+
+  $$AnimeTableTableProcessedTableManager get animeId {
+    final $_column = $_itemColumn<int>('anime_id')!;
+
+    final manager = $$AnimeTableTableTableManager(
+      $_db,
+      $_db.animeTable,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_animeIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$EpisodeGroupTableTableFilterComposer
+    extends Composer<_$AppDatabase, $EpisodeGroupTableTable> {
+  $$EpisodeGroupTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get groupKey => $composableBuilder(
+    column: $table.groupKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get displayName => $composableBuilder(
+    column: $table.displayName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sortOrder => $composableBuilder(
+    column: $table.sortOrder,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$AnimeTableTableFilterComposer get animeId {
+    final $$AnimeTableTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.animeId,
+      referencedTable: $db.animeTable,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$AnimeTableTableFilterComposer(
+            $db: $db,
+            $table: $db.animeTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$EpisodeGroupTableTableOrderingComposer
+    extends Composer<_$AppDatabase, $EpisodeGroupTableTable> {
+  $$EpisodeGroupTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get groupKey => $composableBuilder(
+    column: $table.groupKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get displayName => $composableBuilder(
+    column: $table.displayName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sortOrder => $composableBuilder(
+    column: $table.sortOrder,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$AnimeTableTableOrderingComposer get animeId {
+    final $$AnimeTableTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.animeId,
+      referencedTable: $db.animeTable,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$AnimeTableTableOrderingComposer(
+            $db: $db,
+            $table: $db.animeTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$EpisodeGroupTableTableAnnotationComposer
+    extends Composer<_$AppDatabase, $EpisodeGroupTableTable> {
+  $$EpisodeGroupTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get groupKey =>
+      $composableBuilder(column: $table.groupKey, builder: (column) => column);
+
+  GeneratedColumn<String> get displayName => $composableBuilder(
+    column: $table.displayName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get sortOrder =>
+      $composableBuilder(column: $table.sortOrder, builder: (column) => column);
+
+  $$AnimeTableTableAnnotationComposer get animeId {
+    final $$AnimeTableTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.animeId,
+      referencedTable: $db.animeTable,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$AnimeTableTableAnnotationComposer(
+            $db: $db,
+            $table: $db.animeTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$EpisodeGroupTableTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $EpisodeGroupTableTable,
+          EpisodeGroupRecord,
+          $$EpisodeGroupTableTableFilterComposer,
+          $$EpisodeGroupTableTableOrderingComposer,
+          $$EpisodeGroupTableTableAnnotationComposer,
+          $$EpisodeGroupTableTableCreateCompanionBuilder,
+          $$EpisodeGroupTableTableUpdateCompanionBuilder,
+          (EpisodeGroupRecord, $$EpisodeGroupTableTableReferences),
+          EpisodeGroupRecord,
+          PrefetchHooks Function({bool animeId})
+        > {
+  $$EpisodeGroupTableTableTableManager(
+    _$AppDatabase db,
+    $EpisodeGroupTableTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$EpisodeGroupTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$EpisodeGroupTableTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$EpisodeGroupTableTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<int> animeId = const Value.absent(),
+                Value<String> groupKey = const Value.absent(),
+                Value<String?> displayName = const Value.absent(),
+                Value<int> sortOrder = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => EpisodeGroupTableCompanion(
+                animeId: animeId,
+                groupKey: groupKey,
+                displayName: displayName,
+                sortOrder: sortOrder,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required int animeId,
+                required String groupKey,
+                Value<String?> displayName = const Value.absent(),
+                Value<int> sortOrder = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => EpisodeGroupTableCompanion.insert(
+                animeId: animeId,
+                groupKey: groupKey,
+                displayName: displayName,
+                sortOrder: sortOrder,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$EpisodeGroupTableTable, EpisodeGroupRecord>(
+                    table,
+                  ),
+                  $$EpisodeGroupTableTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({animeId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (animeId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.animeId,
+                        referencedTable: $$EpisodeGroupTableTableReferences
+                            ._animeIdTable(db),
+                        referencedColumn: $$EpisodeGroupTableTableReferences
+                            ._animeIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$EpisodeGroupTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $EpisodeGroupTableTable,
+      EpisodeGroupRecord,
+      $$EpisodeGroupTableTableFilterComposer,
+      $$EpisodeGroupTableTableOrderingComposer,
+      $$EpisodeGroupTableTableAnnotationComposer,
+      $$EpisodeGroupTableTableCreateCompanionBuilder,
+      $$EpisodeGroupTableTableUpdateCompanionBuilder,
+      (EpisodeGroupRecord, $$EpisodeGroupTableTableReferences),
+      EpisodeGroupRecord,
+      PrefetchHooks Function({bool animeId})
+    >;
 typedef $$SettingTableTableCreateCompanionBuilder =
     SettingTableCompanion Function({
       required String key,
@@ -3989,6 +6292,10 @@ class $AppDatabaseManager {
       $$HomeTabTableTableTableManager(_db, _db.homeTabTable);
   $$AnimeHomeTabTableTableTableManager get animeHomeTabTable =>
       $$AnimeHomeTabTableTableTableManager(_db, _db.animeHomeTabTable);
+  $$EpisodeTableTableTableManager get episodeTable =>
+      $$EpisodeTableTableTableManager(_db, _db.episodeTable);
+  $$EpisodeGroupTableTableTableManager get episodeGroupTable =>
+      $$EpisodeGroupTableTableTableManager(_db, _db.episodeGroupTable);
   $$SettingTableTableTableManager get settingTable =>
       $$SettingTableTableTableManager(_db, _db.settingTable);
 }

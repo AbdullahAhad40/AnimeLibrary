@@ -24,9 +24,9 @@ AppDatabase openFileDatabase(TestStorageFixture fixture) {
   );
 }
 
-Future<void> expectSchemaVersionOne(AppDatabase db) async {
+Future<void> expectSchemaVersionThree(AppDatabase db) async {
   final row = await db.customSelect('PRAGMA user_version').getSingle();
-  expect(row.read<int>('user_version'), 1);
+  expect(row.read<int>('user_version'), 3);
 }
 
 void main() {
@@ -54,7 +54,7 @@ void main() {
       var db = openFileDatabase(fixture);
       addTearDown(() async => db.close());
 
-      await expectSchemaVersionOne(db);
+      await expectSchemaVersionThree(db);
       final columns = await db.customSelect('PRAGMA table_info(anime)').get();
       final columnNames = columns
           .map((row) => row.read<String>('name'))
@@ -118,7 +118,7 @@ void main() {
 
       // Reopen the database file and verify user data survives a restart.
       db = openFileDatabase(fixture);
-      await expectSchemaVersionOne(db);
+      await expectSchemaVersionThree(db);
       animeRepository = AnimeRepository(db);
       categoryRepository = CategoryRepository(db);
       storage = ThumbnailStorageService(fixture.storagePaths);
@@ -197,7 +197,7 @@ void main() {
       // Restart again to confirm the edit persisted and the schema is intact.
       await db.close();
       db = openFileDatabase(fixture);
-      await expectSchemaVersionOne(db);
+      await expectSchemaVersionThree(db);
       animeRepository = AnimeRepository(db);
       storage = ThumbnailStorageService(fixture.storagePaths);
       service = AnimeManagementService(
@@ -223,7 +223,7 @@ void main() {
       expect(fixture.snapshotDirectory(animeFolder), folderSnapshot);
       expect(oldSource.existsSync(), isTrue);
       expect(newSource.existsSync(), isTrue);
-      await expectSchemaVersionOne(db);
+      await expectSchemaVersionThree(db);
     },
   );
 
@@ -386,7 +386,7 @@ void main() {
 
       // Reopen and confirm the scan result and favourite survive a restart.
       db = openFileDatabase(fixture);
-      await expectSchemaVersionOne(db);
+      await expectSchemaVersionThree(db);
       animeRepository = AnimeRepository(db);
       storage = ThumbnailStorageService(fixture.storagePaths);
       service = AnimeManagementService(
@@ -460,7 +460,7 @@ void main() {
 
       // Reopen once more: re-link, scan result and favourite all persist.
       db = openFileDatabase(fixture);
-      await expectSchemaVersionOne(db);
+      await expectSchemaVersionThree(db);
       animeRepository = AnimeRepository(db);
       reloaded = (await animeRepository.getAnimeById(created.id))!;
       expect(reloaded.folderPath, p.normalize(newFolder.path));
