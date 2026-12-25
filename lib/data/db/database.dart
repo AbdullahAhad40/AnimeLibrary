@@ -20,7 +20,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -32,6 +32,7 @@ class AppDatabase extends _$AppDatabase {
       // Version 1 is the original schema. Version 2 adds episode tables
       // for per-file tracking. Version 3 marks the built-in Default Home
       // collection and seeds its memberships from existing favourites.
+      // Version 4 adds the optional season poster path on episode groups.
       // Existing tables and rows are never dropped.
       if (from < 2) {
         await migrator.createTable(episodeTable);
@@ -45,6 +46,15 @@ class AppDatabase extends _$AppDatabase {
         await customStatement(
           'INSERT OR IGNORE INTO anime_home_tab (anime_id, home_tab_id) '
           'SELECT id, $defaultId FROM anime WHERE is_favorite = 1',
+        );
+      }
+      // A v1 database creates `episode_group` above from the current schema,
+      // which already includes `thumbnail_path`, so only add the column when
+      // the table pre-existed.
+      if (from >= 2 && from < 4) {
+        await migrator.addColumn(
+          episodeGroupTable,
+          episodeGroupTable.thumbnailPath,
         );
       }
     },

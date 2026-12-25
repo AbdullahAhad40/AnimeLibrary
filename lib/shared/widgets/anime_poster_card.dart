@@ -32,6 +32,7 @@ class AnimePosterCard extends StatefulWidget {
     this.onToggleSelected,
     this.onLongPress,
     this.showMenu = true,
+    this.selectionCheckboxKey,
   });
 
   final AnimeRecord anime;
@@ -60,6 +61,10 @@ class AnimePosterCard extends StatefulWidget {
 
   /// Whether the always-visible overflow menu is shown (off on Home cards).
   final bool showMenu;
+
+  /// Optional key override for the selection checkbox. Defaults to
+  /// `home-card-checkbox-<animeId>` to preserve existing Home keys.
+  final Key? selectionCheckboxKey;
 
   @override
   State<AnimePosterCard> createState() => _AnimePosterCardState();
@@ -135,6 +140,7 @@ class _AnimePosterCardState extends State<AnimePosterCard> {
                         animeId: anime.id,
                         selected: widget.selected,
                         onChanged: widget.onToggleSelected,
+                        checkboxKey: widget.selectionCheckboxKey,
                       ),
                     ),
                   if (anime.isFavorite)
@@ -410,11 +416,13 @@ class _SelectionCheckbox extends StatelessWidget {
     required this.animeId,
     required this.selected,
     this.onChanged,
+    this.checkboxKey,
   });
 
   final int animeId;
   final bool selected;
   final VoidCallback? onChanged;
+  final Key? checkboxKey;
 
   @override
   Widget build(BuildContext context) {
@@ -424,7 +432,7 @@ class _SelectionCheckbox extends StatelessWidget {
       shape: const CircleBorder(),
       clipBehavior: Clip.antiAlias,
       child: Checkbox(
-        key: ValueKey('home-card-checkbox-$animeId'),
+        key: checkboxKey ?? ValueKey('home-card-checkbox-$animeId'),
         value: selected,
         onChanged: onChanged == null ? null : (_) => onChanged?.call(),
         activeColor: colorScheme.primary,

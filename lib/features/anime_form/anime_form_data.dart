@@ -4,6 +4,33 @@ import 'package:path/path.dart' as p;
 
 import '../../data/services/anime_management_service.dart';
 
+/// In-memory season poster state for one subfolder group in the form.
+///
+/// Nothing is written until Save; a dropped draft simply disappears from the
+/// form state without touching database rows or files.
+class SeasonPosterDraft {
+  const SeasonPosterDraft({
+    this.existingStoredPath,
+    this.newSourcePath,
+    this.removeExisting = false,
+  });
+
+  /// The poster path already saved for the group, if any.
+  final String? existingStoredPath;
+
+  /// A newly picked source image staged until Save.
+  final String? newSourcePath;
+
+  /// Whether the user removed the existing poster.
+  final bool removeExisting;
+
+  bool get hasPoster =>
+      newSourcePath != null || (existingStoredPath != null && !removeExisting);
+
+  bool get hasChanges =>
+      newSourcePath != null || (removeExisting && existingStoredPath != null);
+}
+
 /// Normalized form draft built by the Add/Edit anime page.
 class AnimeFormData {
   const AnimeFormData({
@@ -17,6 +44,7 @@ class AnimeFormData {
     required this.categoryIds,
     required this.newPosterSourcePath,
     required this.removePoster,
+    this.seasonPosterChanges = const <SeasonPosterChange>[],
   });
 
   final String title;
@@ -29,6 +57,7 @@ class AnimeFormData {
   final List<int> categoryIds;
   final String? newPosterSourcePath;
   final bool removePoster;
+  final List<SeasonPosterChange> seasonPosterChanges;
 
   AnimeSaveInput toSaveInput() {
     final source = newPosterSourcePath?.trim();
@@ -44,6 +73,7 @@ class AnimeFormData {
       categoryIds: categoryIds.toSet().toList()..sort(),
       newPosterSourcePath: hasNewPoster ? source : null,
       removePoster: removePoster && !hasNewPoster,
+      seasonPosterChanges: seasonPosterChanges,
     );
   }
 }

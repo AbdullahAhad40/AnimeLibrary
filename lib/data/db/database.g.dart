@@ -2704,12 +2704,24 @@ class $EpisodeGroupTableTable extends EpisodeGroupTable
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _thumbnailPathMeta = const VerificationMeta(
+    'thumbnailPath',
+  );
+  @override
+  late final GeneratedColumn<String> thumbnailPath = GeneratedColumn<String>(
+    'thumbnail_path',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     animeId,
     groupKey,
     displayName,
     sortOrder,
+    thumbnailPath,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2754,6 +2766,15 @@ class $EpisodeGroupTableTable extends EpisodeGroupTable
         sortOrder.isAcceptableOrUnknown(data['sort_order']!, _sortOrderMeta),
       );
     }
+    if (data.containsKey('thumbnail_path')) {
+      context.handle(
+        _thumbnailPathMeta,
+        thumbnailPath.isAcceptableOrUnknown(
+          data['thumbnail_path']!,
+          _thumbnailPathMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -2779,6 +2800,10 @@ class $EpisodeGroupTableTable extends EpisodeGroupTable
         DriftSqlType.int,
         data['${effectivePrefix}sort_order'],
       )!,
+      thumbnailPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}thumbnail_path'],
+      ),
     );
   }
 
@@ -2794,11 +2819,16 @@ class EpisodeGroupRecord extends DataClass
   final String groupKey;
   final String? displayName;
   final int sortOrder;
+
+  /// Optional season poster stored relative to `userdata/`, e.g.
+  /// `thumbnails/12_s_a1b2c3.jpg`. Null means fall back to the main poster.
+  final String? thumbnailPath;
   const EpisodeGroupRecord({
     required this.animeId,
     required this.groupKey,
     this.displayName,
     required this.sortOrder,
+    this.thumbnailPath,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2809,6 +2839,9 @@ class EpisodeGroupRecord extends DataClass
       map['display_name'] = Variable<String>(displayName);
     }
     map['sort_order'] = Variable<int>(sortOrder);
+    if (!nullToAbsent || thumbnailPath != null) {
+      map['thumbnail_path'] = Variable<String>(thumbnailPath);
+    }
     return map;
   }
 
@@ -2820,6 +2853,9 @@ class EpisodeGroupRecord extends DataClass
           ? const Value.absent()
           : Value(displayName),
       sortOrder: Value(sortOrder),
+      thumbnailPath: thumbnailPath == null && nullToAbsent
+          ? const Value.absent()
+          : Value(thumbnailPath),
     );
   }
 
@@ -2833,6 +2869,7 @@ class EpisodeGroupRecord extends DataClass
       groupKey: serializer.fromJson<String>(json['groupKey']),
       displayName: serializer.fromJson<String?>(json['displayName']),
       sortOrder: serializer.fromJson<int>(json['sortOrder']),
+      thumbnailPath: serializer.fromJson<String?>(json['thumbnailPath']),
     );
   }
   @override
@@ -2843,6 +2880,7 @@ class EpisodeGroupRecord extends DataClass
       'groupKey': serializer.toJson<String>(groupKey),
       'displayName': serializer.toJson<String?>(displayName),
       'sortOrder': serializer.toJson<int>(sortOrder),
+      'thumbnailPath': serializer.toJson<String?>(thumbnailPath),
     };
   }
 
@@ -2851,11 +2889,15 @@ class EpisodeGroupRecord extends DataClass
     String? groupKey,
     Value<String?> displayName = const Value.absent(),
     int? sortOrder,
+    Value<String?> thumbnailPath = const Value.absent(),
   }) => EpisodeGroupRecord(
     animeId: animeId ?? this.animeId,
     groupKey: groupKey ?? this.groupKey,
     displayName: displayName.present ? displayName.value : this.displayName,
     sortOrder: sortOrder ?? this.sortOrder,
+    thumbnailPath: thumbnailPath.present
+        ? thumbnailPath.value
+        : this.thumbnailPath,
   );
   EpisodeGroupRecord copyWithCompanion(EpisodeGroupTableCompanion data) {
     return EpisodeGroupRecord(
@@ -2865,6 +2907,9 @@ class EpisodeGroupRecord extends DataClass
           ? data.displayName.value
           : this.displayName,
       sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
+      thumbnailPath: data.thumbnailPath.present
+          ? data.thumbnailPath.value
+          : this.thumbnailPath,
     );
   }
 
@@ -2874,13 +2919,15 @@ class EpisodeGroupRecord extends DataClass
           ..write('animeId: $animeId, ')
           ..write('groupKey: $groupKey, ')
           ..write('displayName: $displayName, ')
-          ..write('sortOrder: $sortOrder')
+          ..write('sortOrder: $sortOrder, ')
+          ..write('thumbnailPath: $thumbnailPath')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(animeId, groupKey, displayName, sortOrder);
+  int get hashCode =>
+      Object.hash(animeId, groupKey, displayName, sortOrder, thumbnailPath);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -2888,7 +2935,8 @@ class EpisodeGroupRecord extends DataClass
           other.animeId == this.animeId &&
           other.groupKey == this.groupKey &&
           other.displayName == this.displayName &&
-          other.sortOrder == this.sortOrder);
+          other.sortOrder == this.sortOrder &&
+          other.thumbnailPath == this.thumbnailPath);
 }
 
 class EpisodeGroupTableCompanion extends UpdateCompanion<EpisodeGroupRecord> {
@@ -2896,12 +2944,14 @@ class EpisodeGroupTableCompanion extends UpdateCompanion<EpisodeGroupRecord> {
   final Value<String> groupKey;
   final Value<String?> displayName;
   final Value<int> sortOrder;
+  final Value<String?> thumbnailPath;
   final Value<int> rowid;
   const EpisodeGroupTableCompanion({
     this.animeId = const Value.absent(),
     this.groupKey = const Value.absent(),
     this.displayName = const Value.absent(),
     this.sortOrder = const Value.absent(),
+    this.thumbnailPath = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   EpisodeGroupTableCompanion.insert({
@@ -2909,6 +2959,7 @@ class EpisodeGroupTableCompanion extends UpdateCompanion<EpisodeGroupRecord> {
     required String groupKey,
     this.displayName = const Value.absent(),
     this.sortOrder = const Value.absent(),
+    this.thumbnailPath = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : animeId = Value(animeId),
        groupKey = Value(groupKey);
@@ -2917,6 +2968,7 @@ class EpisodeGroupTableCompanion extends UpdateCompanion<EpisodeGroupRecord> {
     Expression<String>? groupKey,
     Expression<String>? displayName,
     Expression<int>? sortOrder,
+    Expression<String>? thumbnailPath,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -2924,6 +2976,7 @@ class EpisodeGroupTableCompanion extends UpdateCompanion<EpisodeGroupRecord> {
       if (groupKey != null) 'group_key': groupKey,
       if (displayName != null) 'display_name': displayName,
       if (sortOrder != null) 'sort_order': sortOrder,
+      if (thumbnailPath != null) 'thumbnail_path': thumbnailPath,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -2933,6 +2986,7 @@ class EpisodeGroupTableCompanion extends UpdateCompanion<EpisodeGroupRecord> {
     Value<String>? groupKey,
     Value<String?>? displayName,
     Value<int>? sortOrder,
+    Value<String?>? thumbnailPath,
     Value<int>? rowid,
   }) {
     return EpisodeGroupTableCompanion(
@@ -2940,6 +2994,7 @@ class EpisodeGroupTableCompanion extends UpdateCompanion<EpisodeGroupRecord> {
       groupKey: groupKey ?? this.groupKey,
       displayName: displayName ?? this.displayName,
       sortOrder: sortOrder ?? this.sortOrder,
+      thumbnailPath: thumbnailPath ?? this.thumbnailPath,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -2959,6 +3014,9 @@ class EpisodeGroupTableCompanion extends UpdateCompanion<EpisodeGroupRecord> {
     if (sortOrder.present) {
       map['sort_order'] = Variable<int>(sortOrder.value);
     }
+    if (thumbnailPath.present) {
+      map['thumbnail_path'] = Variable<String>(thumbnailPath.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2972,6 +3030,7 @@ class EpisodeGroupTableCompanion extends UpdateCompanion<EpisodeGroupRecord> {
           ..write('groupKey: $groupKey, ')
           ..write('displayName: $displayName, ')
           ..write('sortOrder: $sortOrder, ')
+          ..write('thumbnailPath: $thumbnailPath, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -5823,6 +5882,7 @@ typedef $$EpisodeGroupTableTableCreateCompanionBuilder =
       required String groupKey,
       Value<String?> displayName,
       Value<int> sortOrder,
+      Value<String?> thumbnailPath,
       Value<int> rowid,
     });
 typedef $$EpisodeGroupTableTableUpdateCompanionBuilder =
@@ -5831,6 +5891,7 @@ typedef $$EpisodeGroupTableTableUpdateCompanionBuilder =
       Value<String> groupKey,
       Value<String?> displayName,
       Value<int> sortOrder,
+      Value<String?> thumbnailPath,
       Value<int> rowid,
     });
 
@@ -5889,6 +5950,11 @@ class $$EpisodeGroupTableTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get thumbnailPath => $composableBuilder(
+    column: $table.thumbnailPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
   $$AnimeTableTableFilterComposer get animeId {
     final $$AnimeTableTableFilterComposer composer = $composerBuilder(
       composer: this,
@@ -5937,6 +6003,11 @@ class $$EpisodeGroupTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get thumbnailPath => $composableBuilder(
+    column: $table.thumbnailPath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$AnimeTableTableOrderingComposer get animeId {
     final $$AnimeTableTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -5980,6 +6051,11 @@ class $$EpisodeGroupTableTableAnnotationComposer
 
   GeneratedColumn<int> get sortOrder =>
       $composableBuilder(column: $table.sortOrder, builder: (column) => column);
+
+  GeneratedColumn<String> get thumbnailPath => $composableBuilder(
+    column: $table.thumbnailPath,
+    builder: (column) => column,
+  );
 
   $$AnimeTableTableAnnotationComposer get animeId {
     final $$AnimeTableTableAnnotationComposer composer = $composerBuilder(
@@ -6042,12 +6118,14 @@ class $$EpisodeGroupTableTableTableManager
                 Value<String> groupKey = const Value.absent(),
                 Value<String?> displayName = const Value.absent(),
                 Value<int> sortOrder = const Value.absent(),
+                Value<String?> thumbnailPath = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => EpisodeGroupTableCompanion(
                 animeId: animeId,
                 groupKey: groupKey,
                 displayName: displayName,
                 sortOrder: sortOrder,
+                thumbnailPath: thumbnailPath,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -6056,12 +6134,14 @@ class $$EpisodeGroupTableTableTableManager
                 required String groupKey,
                 Value<String?> displayName = const Value.absent(),
                 Value<int> sortOrder = const Value.absent(),
+                Value<String?> thumbnailPath = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => EpisodeGroupTableCompanion.insert(
                 animeId: animeId,
                 groupKey: groupKey,
                 displayName: displayName,
                 sortOrder: sortOrder,
+                thumbnailPath: thumbnailPath,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

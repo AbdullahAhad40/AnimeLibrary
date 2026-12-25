@@ -5,6 +5,7 @@ import 'package:anime_library/data/db/database.dart';
 import 'package:anime_library/data/db/tables.dart';
 import 'package:anime_library/data/repositories/anime_repository.dart';
 import 'package:anime_library/data/repositories/category_repository.dart';
+import 'package:anime_library/data/repositories/episode_repository.dart';
 import 'package:anime_library/data/repositories/home_collection_repository.dart';
 import 'package:anime_library/data/repositories/settings_repository.dart';
 import 'package:anime_library/data/services/backup_service.dart';
@@ -419,4 +420,70 @@ void main() {
       ['existing_abc123.png'],
     );
   });
+
+  test(
+    'season posters survive export, clearing userdata, and restore',
+    () async {
+      final source = TestStorageFixture.create(
+        'anime_library_backup_season_source_',
+      );
+      addTearDown(source.dispose);
+      final sourceDb = await seedLibrary(source);
+      addTearDown(sourceDb.close);
+      final frieren = (await AnimeRepository(
+        sourceDb,
+      ).getAllAnime()).firstWhere((record) => record.title == 'Frieren');
+      final seasonPosterPath = 'thumbnails/${frieren.id}_s_abc123.png';
+      await EpisodeRepository(sourceDb).setGroupThumbnail(
+        animeId: frieren.id,
+        groupKey: 'Season 1',
+        storedRelativePath: seasonPosterPath,
+      );
+      File(source.storagePaths.thumbnailFilePath(seasonPosterPath))
+          .writeAsBytesSync(TestStorageFixture.tinyPngBytes, flush: true);
+      final backupDirectory = Directory(
+        p.join(source.rootDirectory.path, 'out'),
+      )..createSync();
+      final exported = await BackupService(
+        database: sourceDb,
+        storagePaths: source.storagePaths,
+      ).exportBackup(backupDirectory.path);
+      expect(exported.thumbnailCount, 3);
+
+      // Simulate wiping userdata before restoring: a fresh, empty target.
+      final target = TestStorageFixture.create(
+        'anime_library_backup_season_target_',
+      );
+      addTearDown(target.dispose);
+      expect(target.listThumbnails(), isEmpty);
+      final targetDb = createTestDatabase();
+      addTearDown(targetDb.close);
+      final restored = await BackupService(
+        database: targetDb,
+        storagePaths: target.storagePaths,
+      ).restoreBackup(exported.filePath);
+
+      expect(restored.thumbnailCount, 3);
+      final restoredFrieren = (await AnimeRepository(
+        targetDb,
+      ).getAllAnime()).firstWhere((record) => record.title == 'Frieren');
+      final restoredEpisodeRepository = EpisodeRepository(targetDb);
+      final restoredGroups = await restoredEpisodeRepository.getEpisodeGroups(
+        restoredFrieren.id,
+      );
+      final seasonGroup = restoredGroups.singleWhere(
+        (group) => group.groupKey == 'Season 1',
+      );
+      expect(seasonGroup.thumbnailPath, seasonPosterPath);
+      expect(
+        await restoredEpisodeRepository.getGroupThumbnails(restoredFrieren.id),
+        {'Season 1': seasonPosterPath},
+      );
+      final restoredFile = File(
+        target.storagePaths.thumbnailFilePath(seasonPosterPath),
+      );
+      expect(restoredFile.existsSync(), isTrue);
+      expect(restoredFile.readAsBytesSync(), TestStorageFixture.tinyPngBytes);
+    },
+  );
 }

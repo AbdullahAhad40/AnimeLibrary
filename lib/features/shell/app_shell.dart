@@ -1,19 +1,21 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/selection/anime_selection.dart';
 import '../../shared/widgets/app_brand_mark.dart';
 
 /// Application shell with a collapsible [NavigationRail] and the active branch.
-class AppShell extends StatefulWidget {
+class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key, required this.navigationShell});
 
   final StatefulNavigationShell navigationShell;
 
   @override
-  State<AppShell> createState() => _AppShellState();
+  ConsumerState<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
+class _AppShellState extends ConsumerState<AppShell> {
   bool _isExtended = false;
 
   void _toggleExtended() {
@@ -23,6 +25,10 @@ class _AppShellState extends State<AppShell> {
   }
 
   void _onDestinationSelected(int index) {
+    // Both pages stay mounted in the indexed stack, so any active selection
+    // must be cleared explicitly when the sidebar destination changes.
+    ref.read(homeSelectionProvider.notifier).exitSelection();
+    ref.read(librarySelectionProvider.notifier).exitSelection();
     widget.navigationShell.goBranch(
       index,
       initialLocation: index == widget.navigationShell.currentIndex,

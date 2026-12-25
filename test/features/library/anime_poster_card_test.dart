@@ -67,6 +67,12 @@ AnimePosterCard buildCard({
   VoidCallback? onOpen,
   VoidCallback? onEdit,
   VoidCallback? onDelete,
+  bool selectionMode = false,
+  bool selected = false,
+  VoidCallback? onToggleSelected,
+  VoidCallback? onLongPress,
+  Key? selectionCheckboxKey,
+  bool showMenu = true,
 }) {
   final record = anime ?? testAnime();
   return AnimePosterCard(
@@ -78,6 +84,12 @@ AnimePosterCard buildCard({
     onOpen: onOpen ?? () {},
     onEdit: onEdit ?? () {},
     onDelete: onDelete ?? () {},
+    selectionMode: selectionMode,
+    selected: selected,
+    onToggleSelected: onToggleSelected,
+    onLongPress: onLongPress,
+    selectionCheckboxKey: selectionCheckboxKey,
+    showMenu: showMenu,
   );
 }
 
@@ -440,5 +452,76 @@ void main() {
     final title = tester.widget<Text>(find.textContaining('A Very Long Anime'));
     expect(title.maxLines, 2);
     expect(title.overflow, TextOverflow.ellipsis);
+  });
+
+  testWidgets(
+    'selection mode taps toggle instead of opening and hides the menu',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      var opened = 0;
+      var toggled = 0;
+      await pumpCard(
+        tester,
+        buildCard(
+          onOpen: () => opened++,
+          selectionMode: true,
+          onToggleSelected: () => toggled++,
+        ),
+      );
+
+      expect(find.byKey(const ValueKey('home-card-checkbox-1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('anime-menu-1')), findsNothing);
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('home-card-checkbox-1'))).label,
+        'Select anime',
+      );
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('anime-card-1'))).label,
+        isNot(contains('Selected')),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('anime-card-1')));
+      await tester.pumpAndSettle();
+      expect(toggled, 1);
+      expect(opened, 0);
+
+      await pumpCard(
+        tester,
+        buildCard(
+          selectionMode: true,
+          selected: true,
+          onToggleSelected: () => toggled++,
+        ),
+      );
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('home-card-checkbox-1'))).label,
+        'Deselect anime',
+      );
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('anime-card-1'))).label,
+        contains('Selected'),
+      );
+      final checkbox = tester.widget<Checkbox>(
+        find.byKey(const ValueKey('home-card-checkbox-1')),
+      );
+      expect(checkbox.value, isTrue);
+      semantics.dispose();
+    },
+  );
+
+  testWidgets('selection checkbox key can be overridden', (tester) async {
+    await pumpCard(
+      tester,
+      buildCard(
+        selectionMode: true,
+        selectionCheckboxKey: const ValueKey('library-card-checkbox-1'),
+      ),
+    );
+
+    expect(
+      find.byKey(const ValueKey('library-card-checkbox-1')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('home-card-checkbox-1')), findsNothing);
   });
 }

@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
+import '../../core/storage/storage_paths.dart';
 import '../db/database.dart';
 import '../db/database_provider.dart';
 import '../db/tables.dart';
@@ -372,6 +373,95 @@ class EpisodeRepository {
       'Could not load episode groups.',
       () => _getGroupRows(animeId),
     );
+  }
+
+  /// Returns the stored season poster paths of [animeId], keyed by group key.
+  /// Groups without a season poster are omitted.
+  Future<Map<String, String>> getGroupThumbnails(int animeId) {
+    return _guard('Could not load season posters.', () async {
+      final groups = await _getGroupRows(animeId);
+      return {
+        for (final group in groups)
+          if (group.thumbnailPath != null) group.groupKey: group.thumbnailPath!,
+      };
+    });
+  }
+
+  /// Sets or clears the season poster of the `(animeId, groupKey)` group.
+  ///
+  /// The `episode_group` row is created on demand when it does not exist yet,
+  /// so saving a poster never depends on the scanner having run first. Pass
+  /// `null` for [storedRelativePath] to clear the poster. Non-null paths are
+  /// stored relative to `userdata/`, e.g. `thumbnails/12_s_a1b2c3.jpg`.
+  /// The Main group (`groupKey == ''`) cannot hold a season poster.
+  Future<void> setGroupThumbnail({
+    required int animeId,
+    required String groupKey,
+    required String? storedRelativePath,
+  }) async {
+    if (groupKey.isEmpty) {
+      throw const ValidationException(
+        'The Main group always uses the main poster.',
+      );
+    }
+    final normalizedPath = _validateGroupThumbnailPath(storedRelativePath);
+    return _guard('Could not save the season poster.', () async {
+      await _db.transaction(() async {
+        final anime = await _findAnime(animeId);
+        if (anime == null) {
+          throw AnimeNotFoundException(animeId);
+        }
+        final existing =
+            await (_db.select(_db.episodeGroupTable)..where(
+                  (table) =>
+                      table.animeId.equals(animeId) &
+                      table.groupKey.equals(groupKey),
+                ))
+                .getSingleOrNull();
+        if (existing == null) {
+          // Clearing a poster that was never stored needs no row at all.
+          if (normalizedPath == null) {
+            return;
+          }
+          await _db
+              .into(_db.episodeGroupTable)
+              .insert(
+                EpisodeGroupTableCompanion.insert(
+                  animeId: animeId,
+                  groupKey: groupKey,
+                  thumbnailPath: Value(normalizedPath),
+                ),
+              );
+          // Keep the same natural group order the scanner produces so chips
+          // and episode ordering stay stable for on-demand rows too.
+          final groups = await _getGroupRows(animeId);
+          final orderedKeys = [for (final group in groups) group.groupKey]
+            ..sort(compareEpisodeGroupKeys);
+          for (var index = 0; index < orderedKeys.length; index++) {
+            final key = orderedKeys[index];
+            final group = groups.firstWhere((row) => row.groupKey == key);
+            if (group.sortOrder == index) {
+              continue;
+            }
+            await (_db.update(_db.episodeGroupTable)..where(
+                  (table) =>
+                      table.animeId.equals(animeId) &
+                      table.groupKey.equals(key),
+                ))
+                .write(EpisodeGroupTableCompanion(sortOrder: Value(index)));
+          }
+          return;
+        }
+        await (_db.update(_db.episodeGroupTable)..where(
+              (table) =>
+                  table.animeId.equals(animeId) &
+                  table.groupKey.equals(groupKey),
+            ))
+            .write(
+              EpisodeGroupTableCompanion(thumbnailPath: Value(normalizedPath)),
+            );
+      });
+    });
   }
 
   Future<List<EpisodeGroupRecord>> _getGroupRows(int animeId) {
@@ -1026,6 +1116,22 @@ class EpisodeRepository {
       );
     }
     return p.normalize(trimmed);
+  }
+
+  String? _validateGroupThumbnailPath(String? storedRelativePath) {
+    if (storedRelativePath == null) {
+      return null;
+    }
+    try {
+      return StoragePaths.normalizeStoredThumbnailPath(
+        storedRelativePath.trim(),
+      );
+    } on StorageException {
+      throw const ValidationException(
+        'Season poster path must be relative to userdata/ and inside the '
+        'thumbnails folder.',
+      );
+    }
   }
 
   Future<T> _guard<T>(String message, Future<T> Function() operation) async {

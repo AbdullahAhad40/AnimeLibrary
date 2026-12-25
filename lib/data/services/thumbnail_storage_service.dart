@@ -43,11 +43,15 @@ class ThumbnailStorageService {
   /// Copies [sourcePath] into the managed thumbnails folder using the file
   /// name format `<animeId>_<random6>.<lowercase extension>`.
   ///
+  /// When [season] is true the season poster format
+  /// `<animeId>_s_<random6>.<lowercase extension>` is used instead.
+  ///
   /// Returns the forward-slash stored path (`thumbnails/<file name>`). The
   /// source file is only read and is never modified, moved, or deleted.
   Future<String> copyPoster({
     required int animeId,
     required String sourcePath,
+    bool season = false,
   }) async {
     final trimmedSource = sourcePath.trim();
     if (trimmedSource.isEmpty) {
@@ -101,6 +105,7 @@ class ThumbnailStorageService {
         targetDirectory,
         animeId,
         extension,
+        season: season,
       );
       final storedPath = _storagePaths.storedThumbnailPath(fileName);
       targetFile = File(_storagePaths.thumbnailFilePath(storedPath));
@@ -172,8 +177,9 @@ class ThumbnailStorageService {
   Future<String> _generateUniqueFileName(
     Directory targetDirectory,
     int animeId,
-    String extension,
-  ) async {
+    String extension, {
+    bool season = false,
+  }) async {
     for (var attempt = 0; attempt < 64; attempt++) {
       final token = String.fromCharCodes(
         Iterable.generate(
@@ -182,7 +188,7 @@ class ThumbnailStorageService {
               _tokenAlphabet.codeUnitAt(_random.nextInt(_tokenAlphabet.length)),
         ),
       );
-      final fileName = '${animeId}_$token.$extension';
+      final fileName = '${animeId}_${season ? 's_' : ''}$token.$extension';
       final candidate = p.join(targetDirectory.path, fileName);
       final type = await FileSystemEntity.type(candidate, followLinks: false);
       if (type == FileSystemEntityType.notFound) {

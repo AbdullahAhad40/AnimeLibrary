@@ -534,4 +534,145 @@ void main() {
       throwsA(isA<ValidationException>()),
     );
   });
+
+  group('season group thumbnails', () {
+    test('creates the group row on demand and reads it back', () async {
+      final anime = await insertAnime(name: 'season-poster');
+      expect(await episodes.getEpisodeGroups(anime.id), isEmpty);
+
+      await episodes.setGroupThumbnail(
+        animeId: anime.id,
+        groupKey: 'Season 2',
+        storedRelativePath: 'thumbnails/1_s_a1b2c3.png',
+      );
+
+      final groups = await episodes.getEpisodeGroups(anime.id);
+      expect(groups, hasLength(1));
+      expect(groups.single.groupKey, 'Season 2');
+      expect(groups.single.thumbnailPath, 'thumbnails/1_s_a1b2c3.png');
+      expect(groups.single.displayName, isNull);
+      expect(await episodes.getGroupThumbnails(anime.id), {
+        'Season 2': 'thumbnails/1_s_a1b2c3.png',
+      });
+    });
+
+    test('orders an on-demand group naturally next to existing rows', () async {
+      final anime = await insertAnime(name: 'season-order');
+      await sync(anime, [
+        scannedFile('episode01.mp4'),
+        scannedFile('S10/episode01.mp4'),
+        scannedFile('S2/episode01.mp4'),
+      ]);
+
+      await episodes.setGroupThumbnail(
+        animeId: anime.id,
+        groupKey: 'S3',
+        storedRelativePath: 'thumbnails/1_s_aaaaaa.png',
+      );
+
+      final groups = await episodes.getEpisodeGroups(anime.id);
+      expect(groups.map((group) => group.groupKey), ['', 'S2', 'S3', 'S10']);
+      final added = groups.firstWhere((group) => group.groupKey == 'S3');
+      expect(added.thumbnailPath, 'thumbnails/1_s_aaaaaa.png');
+      expect(added.sortOrder, 2);
+      expect(
+        groups.firstWhere((group) => group.groupKey == 'S10').sortOrder,
+        3,
+      );
+    });
+
+    test('updates and clears the poster without deleting the row', () async {
+      final anime = await insertAnime(name: 'season-update');
+      await episodes.setGroupThumbnail(
+        animeId: anime.id,
+        groupKey: 'Season 1',
+        storedRelativePath: 'thumbnails/1_s_aaaaaa.png',
+      );
+      await episodes.setGroupThumbnail(
+        animeId: anime.id,
+        groupKey: 'Season 1',
+        storedRelativePath: 'thumbnails/1_s_bbbbbb.webp',
+      );
+      expect(await episodes.getGroupThumbnails(anime.id), {
+        'Season 1': 'thumbnails/1_s_bbbbbb.webp',
+      });
+
+      await episodes.setGroupThumbnail(
+        animeId: anime.id,
+        groupKey: 'Season 1',
+        storedRelativePath: null,
+      );
+
+      final groups = await episodes.getEpisodeGroups(anime.id);
+      expect(groups, hasLength(1));
+      expect(groups.single.thumbnailPath, isNull);
+      expect(await episodes.getGroupThumbnails(anime.id), isEmpty);
+    });
+
+    test('keeps season posters across a later scan sync', () async {
+      final anime = await insertAnime(name: 'season-sync');
+      await episodes.setGroupThumbnail(
+        animeId: anime.id,
+        groupKey: 'Season 1',
+        storedRelativePath: 'thumbnails/1_s_aaaaaa.png',
+      );
+
+      await sync(anime, [
+        scannedFile('Season 1/episode01.mp4'),
+        scannedFile('Season 2/episode01.mp4'),
+      ]);
+      final groups = await episodes.getEpisodeGroups(anime.id);
+      expect(groups.map((group) => group.groupKey), ['Season 1', 'Season 2']);
+      expect(
+        groups
+            .firstWhere((group) => group.groupKey == 'Season 1')
+            .thumbnailPath,
+        'thumbnails/1_s_aaaaaa.png',
+      );
+      expect(
+        groups
+            .firstWhere((group) => group.groupKey == 'Season 2')
+            .thumbnailPath,
+        isNull,
+      );
+    });
+
+    test('rejects the Main group, invalid paths, and missing anime', () async {
+      final anime = await insertAnime(name: 'season-validation');
+
+      await expectLater(
+        episodes.setGroupThumbnail(
+          animeId: anime.id,
+          groupKey: '',
+          storedRelativePath: 'thumbnails/1_s_aaaaaa.png',
+        ),
+        throwsA(isA<ValidationException>()),
+      );
+      await expectLater(
+        episodes.setGroupThumbnail(
+          animeId: anime.id,
+          groupKey: 'Season 1',
+          storedRelativePath: '../outside.png',
+        ),
+        throwsA(isA<ValidationException>()),
+      );
+      await expectLater(
+        episodes.setGroupThumbnail(
+          animeId: anime.id,
+          groupKey: 'Season 1',
+          storedRelativePath: 'thumbnails/nested/1_s_aaaaaa.png',
+        ),
+        throwsA(isA<ValidationException>()),
+      );
+      await expectLater(
+        episodes.setGroupThumbnail(
+          animeId: anime.id + 999,
+          groupKey: 'Season 1',
+          storedRelativePath: 'thumbnails/1_s_aaaaaa.png',
+        ),
+        throwsA(isA<AnimeNotFoundException>()),
+      );
+      expect(await db.select(db.episodeGroupTable).get(), isEmpty);
+    });
+  });
 }

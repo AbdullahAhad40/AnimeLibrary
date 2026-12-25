@@ -8,7 +8,7 @@ import 'package:anime_library/data/repositories/category_repository.dart';
 import 'package:anime_library/data/repositories/episode_repository.dart';
 import 'package:anime_library/data/repositories/settings_repository.dart';
 import 'package:anime_library/data/services/episode_models.dart';
-import 'package:drift/drift.dart';
+import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' show ThemeMode;
@@ -246,6 +246,93 @@ VALUES (1, 'Season 1', 'Season 1', 0)
   }
 }
 
+/// Creates a schema version 3 database with episodes, progress, collections
+/// and no season poster paths.
+void _createV3Database(File file) {
+  final db = sqlite.sqlite3.open(file.path);
+  try {
+    for (final statement in <String>[..._v1Schema, ..._v2EpisodeSchema]) {
+      db.execute(statement);
+    }
+    db.execute(
+      'ALTER TABLE home_tab ADD COLUMN "is_default" INTEGER NOT NULL DEFAULT 0',
+    );
+    db.execute('''
+INSERT INTO anime (
+  id, title, folder_path, thumbnail_path, description, episode_current,
+  episode_total, watch_status, is_favorite, video_count, last_scanned_at,
+  created_at, updated_at
+) VALUES (
+  1, 'Existing Show', 'C:\\Anime\\Existing Show',
+  'thumbnails/existing_abc123.png', 'Kept across migration', 4, 12,
+  'watching', 1, 9, '2025-01-02T03:04:05.000Z',
+  '2024-05-06T07:08:09.000Z', '2025-01-02T03:04:05.000Z'
+)
+''');
+    db.execute('''
+INSERT INTO anime (
+  id, title, folder_path, description, watch_status, is_favorite, video_count,
+  created_at, updated_at
+) VALUES (
+  2, 'Second Show', 'D:\\Anime\\Second Show', NULL, 'none', 0, 0,
+  '2024-06-01T00:00:00.000Z', '2024-06-01T00:00:00.000Z'
+)
+''');
+    db.execute(
+      "INSERT INTO category (id, name, sort_order) VALUES (1, 'Action', 0)",
+    );
+    db.execute(
+      'INSERT INTO anime_category (anime_id, category_id) VALUES (1, 1)',
+    );
+    db.execute('''
+INSERT INTO episode (
+  id, anime_id, group_key, rel_path, file_name, file_size, episode_number,
+  sort_index, is_extra, duration_ms, position_ms, is_watched, last_played_at,
+  is_missing, created_at
+) VALUES (
+  1, 1, 'Season 1', 'Season 1/episode01.mp4', 'episode01.mp4', 1024, 1,
+  0, 0, 120000, 45000, 0, '2025-01-03T00:00:00.000Z', 0,
+  '2024-05-06T07:08:09.000Z'
+)
+''');
+    db.execute('''
+INSERT INTO episode (
+  id, anime_id, group_key, rel_path, file_name, file_size, episode_number,
+  sort_index, is_extra, duration_ms, position_ms, is_watched, last_played_at,
+  is_missing, created_at
+) VALUES (
+  2, 1, 'Season 1', 'Season 1/episode02.mp4', 'episode02.mp4', 2048, 2,
+  1, 0, 120000, 120000, 1, '2025-01-04T00:00:00.000Z', 0,
+  '2024-05-06T07:08:09.000Z'
+)
+''');
+    db.execute('''
+INSERT INTO episode_group (anime_id, group_key, display_name, sort_order)
+VALUES (1, 'Season 1', 'Season 1', 0)
+''');
+    db.execute(
+      "INSERT INTO home_tab (id, name, sort_order, is_default) "
+      "VALUES (1, 'Default', 0, 1)",
+    );
+    db.execute(
+      "INSERT INTO home_tab (id, name, sort_order, is_default) "
+      "VALUES (2, 'Seasonal', 1, 0)",
+    );
+    db.execute(
+      'INSERT INTO anime_home_tab (anime_id, home_tab_id) VALUES (1, 1)',
+    );
+    db.execute(
+      'INSERT INTO anime_home_tab (anime_id, home_tab_id) VALUES (2, 2)',
+    );
+    db.execute(
+      "INSERT INTO setting (key, value) VALUES ('theme_mode', 'dark')",
+    );
+    db.execute('PRAGMA user_version = 3');
+  } finally {
+    db.close();
+  }
+}
+
 void main() {
   late Directory tempDirectory;
   late File databaseFile;
@@ -287,14 +374,14 @@ void main() {
     };
   }
 
-  test('migrates a v1 database to v3 without losing any user data', () async {
+  test('migrates a v1 database to v4 without losing any user data', () async {
     final db = openDatabase();
     try {
       await db.ensureInitialized();
 
-      expect(db.schemaVersion, 3);
+      expect(db.schemaVersion, 4);
       final version = await db.customSelect('PRAGMA user_version').getSingle();
-      expect(version.read<int>('user_version'), 3);
+      expect(version.read<int>('user_version'), 4);
 
       final schema = await schemaObjects(db);
       expect(
@@ -306,6 +393,10 @@ void main() {
       expect(
         schema['table:home_tab'],
         contains('"is_default" INTEGER NOT NULL DEFAULT 0'),
+      );
+      expect(
+        schema['table:episode_group'],
+        contains('"thumbnail_path" TEXT NULL'),
       );
       // Existing v1 tables are untouched.
       expect(
@@ -421,7 +512,7 @@ void main() {
     },
   );
 
-  test('migrates a v2 database to v3, seeds Default, and preserves episodes and progress', () async {
+  test('migrates a v2 database to v4, seeds Default, and preserves episodes and progress', () async {
     databaseFile.deleteSync();
     _createV2Database(databaseFile, existingTabName: 'Favourites');
 
@@ -429,9 +520,9 @@ void main() {
     try {
       await db.ensureInitialized();
 
-      expect(db.schemaVersion, 3);
+      expect(db.schemaVersion, 4);
       final version = await db.customSelect('PRAGMA user_version').getSingle();
-      expect(version.read<int>('user_version'), 3);
+      expect(version.read<int>('user_version'), 4);
 
       final animeRepository = AnimeRepository(db);
       final animeRows = await animeRepository.getAllAnime();
@@ -464,6 +555,7 @@ void main() {
       expect(groups, hasLength(1));
       expect(groups.single.groupKey, 'Season 1');
       expect(groups.single.displayName, 'Season 1');
+      expect(groups.single.thumbnailPath, isNull);
 
       expect(
         (await animeRepository.getCategoriesForAnime(1)).map((c) => c.name),
@@ -485,6 +577,101 @@ void main() {
         <String>{'1:${defaultTab.id}', '1:${favouritesTab.id}'},
       );
       expect(links, hasLength(2));
+    } finally {
+      await db.close();
+    }
+  });
+
+  test('migrates a v3 database to v4, keeps all data, and leaves season poster paths null', () async {
+    databaseFile.deleteSync();
+    _createV3Database(databaseFile);
+
+    final db = openDatabase();
+    try {
+      await db.ensureInitialized();
+
+      expect(db.schemaVersion, 4);
+      final version = await db.customSelect('PRAGMA user_version').getSingle();
+      expect(version.read<int>('user_version'), 4);
+
+      // The new column exists on episode_group and is nullable.
+      final columns = await db
+          .customSelect('PRAGMA table_info(episode_group)')
+          .get();
+      final column = columns.singleWhere(
+        (row) => row.read<String>('name') == 'thumbnail_path',
+      );
+      expect(column.read<String>('type'), 'TEXT');
+      expect(column.read<int>('notnull'), 0);
+      expect(column.data['dflt_value'], isNull);
+
+      // Existing anime, categories, and settings remain intact.
+      final animeRepository = AnimeRepository(db);
+      final animeRows = await animeRepository.getAllAnime();
+      expect(animeRows.map((anime) => anime.title), [
+        'Existing Show',
+        'Second Show',
+      ]);
+      expect(animeRows.first.isFavorite, isTrue);
+      expect(animeRows.first.thumbnailPath, 'thumbnails/existing_abc123.png');
+      expect(
+        (await animeRepository.getCategoriesForAnime(1)).map((c) => c.name),
+        ['Action'],
+      );
+      expect(await SettingsRepository(db).getThemeMode(), ThemeMode.dark);
+
+      // Episodes and progress remain intact.
+      final episodes = await (db.select(
+        db.episodeTable,
+      )..orderBy([(table) => OrderingTerm.asc(table.id)])).get();
+      expect(episodes, hasLength(2));
+      expect(episodes.first.positionMs, 45000);
+      expect(episodes.first.lastPlayedAt, DateTime.utc(2025, 1, 3));
+      expect(episodes.last.isWatched, isTrue);
+      expect(episodes.last.positionMs, 120000);
+
+      // Existing episode groups remain intact with a null poster path.
+      final groups = await db.select(db.episodeGroupTable).get();
+      expect(groups, hasLength(1));
+      expect(groups.single.groupKey, 'Season 1');
+      expect(groups.single.displayName, 'Season 1');
+      expect(groups.single.thumbnailPath, isNull);
+
+      // Collections and their links remain intact.
+      final homeTabs = await db.select(db.homeTabTable).get();
+      expect(homeTabs, hasLength(2));
+      final defaultTab = homeTabs.singleWhere((tab) => tab.isDefault);
+      expect(defaultTab.id, 1);
+      expect(defaultTab.name, 'Default');
+      final seasonalTab = homeTabs.singleWhere((tab) => !tab.isDefault);
+      expect(seasonalTab.id, 2);
+      expect(seasonalTab.name, 'Seasonal');
+      final links = await db.select(db.animeHomeTabTable).get();
+      expect(
+        links.map((link) => '${link.animeId}:${link.homeTabId}').toSet(),
+        <String>{'1:1', '2:2'},
+      );
+
+      // The repository can save and read a season poster after migration,
+      // including creating a group row on demand.
+      final episodeRepository = EpisodeRepository(db);
+      expect(await episodeRepository.getGroupThumbnails(1), isEmpty);
+      await episodeRepository.setGroupThumbnail(
+        animeId: 2,
+        groupKey: 'Season 2',
+        storedRelativePath: 'thumbnails/2_s_abc123.png',
+      );
+      await episodeRepository.setGroupThumbnail(
+        animeId: 1,
+        groupKey: 'Season 1',
+        storedRelativePath: 'thumbnails/1_s_def456.png',
+      );
+      expect(await episodeRepository.getGroupThumbnails(1), {
+        'Season 1': 'thumbnails/1_s_def456.png',
+      });
+      expect(await episodeRepository.getGroupThumbnails(2), {
+        'Season 2': 'thumbnails/2_s_abc123.png',
+      });
     } finally {
       await db.close();
     }
@@ -552,7 +739,7 @@ void main() {
       final version = await second
           .customSelect('PRAGMA user_version')
           .getSingle();
-      expect(version.read<int>('user_version'), 3);
+      expect(version.read<int>('user_version'), 4);
       final episodes = await EpisodeRepository(second).getOrderedEpisodes(1);
       expect(episodes, hasLength(1));
       expect(episodes.single.fileName, 'episode01.mp4');

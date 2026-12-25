@@ -27,6 +27,7 @@ class SyncThumbnailStorage extends ThumbnailStorageService {
   Future<String> copyPoster({
     required int animeId,
     required String sourcePath,
+    bool season = false,
   }) async {
     if (copyError != null) {
       throw copyError!;
@@ -46,7 +47,9 @@ class SyncThumbnailStorage extends ThumbnailStorageService {
       );
     }
     final token = (_sequence++).toString().padLeft(6, 'a');
-    final storedPath = 'thumbnails/${animeId}_$token$extension';
+    final storedPath = season
+        ? 'thumbnails/${animeId}_s_$token$extension'
+        : 'thumbnails/${animeId}_$token$extension';
     final target = File(paths.thumbnailFilePath(storedPath));
     target.parent.createSync(recursive: true);
     source.copySync(target.path);

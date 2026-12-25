@@ -11,6 +11,7 @@ import '../../data/repositories/category_repository.dart';
 import '../../data/repositories/settings_repository.dart';
 import '../../data/services/folder_status_service.dart';
 import 'library_models.dart';
+import 'library_query.dart';
 
 /// Library records with their category IDs, ordered by the repository stream.
 final libraryEntriesProvider = StreamProvider<List<AnimeLibraryEntry>>((ref) {
@@ -267,3 +268,26 @@ final folderAvailabilityProvider =
     NotifierProvider<FolderAvailabilityController, FolderAvailabilityState>(
       FolderAvailabilityController.new,
     );
+
+/// Filtered and sorted library view derived from the current query state.
+///
+/// Returns an empty view while entries are still loading or unavailable; the
+/// page reads loading/error state from [libraryEntriesProvider] directly.
+final libraryViewProvider = Provider<LibraryView>((ref) {
+  final entries =
+      ref.watch(libraryEntriesProvider).value ??
+      const <AnimeLibraryEntry>[];
+  final categories = ref.watch(libraryCategoriesProvider).value;
+  final filters = ref.watch(libraryFilterControllerProvider);
+  final sort = ref.watch(librarySortControllerProvider);
+  final folderState = ref.watch(folderAvailabilityProvider);
+  return buildLibraryView(
+    entries: entries,
+    filters: filters,
+    sort: sort,
+    folderAvailability: folderState.byPath,
+    existingCategoryIds: categories == null
+        ? const <int>{}
+        : {for (final category in categories) category.id},
+  );
+});

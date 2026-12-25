@@ -4,8 +4,11 @@ import 'package:anime_library/data/db/database.dart';
 import 'package:anime_library/data/db/tables.dart';
 import 'package:anime_library/data/repositories/anime_repository.dart';
 import 'package:anime_library/data/repositories/category_repository.dart';
+import 'package:anime_library/data/repositories/episode_repository.dart';
+import 'package:anime_library/data/repositories/home_collection_repository.dart';
 import 'package:anime_library/data/repositories/repository_exceptions.dart';
 import 'package:anime_library/data/services/anime_management_service.dart';
+import 'package:anime_library/data/services/episode_models.dart';
 import 'package:anime_library/data/services/thumbnail_storage_service.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
@@ -28,6 +31,7 @@ void main() {
   late AppDatabase db;
   late AnimeRepository animeRepository;
   late CategoryRepository categoryRepository;
+  late EpisodeRepository episodeRepository;
   late ThumbnailStorageService thumbnailStorage;
   late AnimeManagementService service;
   late Directory animeFolder;
@@ -37,10 +41,12 @@ void main() {
     db = createTestDatabase();
     animeRepository = AnimeRepository(db);
     categoryRepository = CategoryRepository(db);
+    episodeRepository = EpisodeRepository(db);
     thumbnailStorage = ThumbnailStorageService(fixture.storagePaths);
     service = AnimeManagementService(
       repository: animeRepository,
       thumbnailStorage: thumbnailStorage,
+      episodeRepository: episodeRepository,
     );
     animeFolder = fixture.createAnimeFolder(
       'Show',
@@ -64,6 +70,7 @@ void main() {
     List<int> categories = const [],
     String? posterSourcePath,
     bool removePoster = false,
+    List<SeasonPosterChange> seasonPosters = const [],
   }) {
     return AnimeSaveInput(
       title: title,
@@ -76,6 +83,7 @@ void main() {
       categoryIds: categories,
       newPosterSourcePath: posterSourcePath,
       removePoster: removePoster,
+      seasonPosterChanges: seasonPosters,
     );
   }
 
@@ -850,6 +858,1024 @@ void main() {
       expect(emissions.last, ['First', 'Second']);
     },
   );
+
+  group('season posters', () {
+    test('create copies season posters with season naming and creates group rows on demand', () async {
+      final season1 = fixture.writeTinyPng('sources/season1.png');
+      final season2 = fixture.writeFile('sources/season2.jpg', [7, 7, 7]);
+      final folderSnapshot = fixture.snapshotDirectory(animeFolder);
+
+      final created = await service.createAnime(
+        buildInput(
+          title: 'Season Show',
+          seasonPosters: [
+            SeasonPosterChange(groupKey: 'AOTs1', newSourcePath: season1.path),
+            SeasonPosterChange(groupKey: 'AOTs2', newSourcePath: season2.path),
+          ],
+        ),
+      );
+
+      expect(created.thumbnailPath, isNull);
+      final thumbnails = await episodeRepository.getGroupThumbnails(created.id);
+      expect(thumbnails.keys.toSet(), {'AOTs1', 'AOTs2'});
+      for (final path in thumbnails.values) {
+        expect(
+          path,
+          matches(
+            RegExp('^thumbnails/${created.id}_s_[a-z0-9]{6}\\.(png|jpg)\$'),
+          ),
+        );
+      }
+      expect(thumbnails['AOTs1'], endsWith('.png'));
+      expect(thumbnails['AOTs2'], endsWith('.jpg'));
+      expect(
+        File(fixture.storagePaths.thumbnailFilePath(thumbnails['AOTs1']!))
+            .readAsBytesSync(),
+        season1.readAsBytesSync(),
+      );
+      expect(
+        File(fixture.storagePaths.thumbnailFilePath(thumbnails['AOTs2']!))
+            .readAsBytesSync(),
+        [7, 7, 7],
+      );
+      expect(fixture.listThumbnails(), hasLength(2));
+      final groups = await episodeRepository.getEpisodeGroups(created.id);
+      expect(groups.map((group) => group.groupKey).toList(), [
+        'AOTs1',
+        'AOTs2',
+      ]);
+      expect(groups.map((group) => group.sortOrder).toList(), [0, 1]);
+      expect(season1.existsSync(), isTrue);
+      expect(season2.existsSync(), isTrue);
+      expect(fixture.snapshotDirectory(animeFolder), folderSnapshot);
+    });
+
+    test(
+      'update replaces a season poster and deletes the old file after commit',
+      () async {
+        final oldSource = fixture.writeTinyPng('sources/old-s1.png');
+        final newSource = fixture.writeTinyPng('sources/new-s1.png');
+        final created = await service.createAnime(
+          buildInput(
+            title: 'Replace Season',
+            seasonPosters: [
+              SeasonPosterChange(
+                groupKey: 'AOTs1',
+                newSourcePath: oldSource.path,
+              ),
+            ],
+          ),
+        );
+        final oldStored = (await episodeRepository.getGroupThumbnails(
+          created.id,
+        ))['AOTs1']!;
+        final oldFile = File(fixture.storagePaths.thumbnailFilePath(oldStored));
+        expect(oldFile.existsSync(), isTrue);
+
+        await service.updateAnime(
+          animeId: created.id,
+          input: buildInput(
+            title: 'Replace Season',
+            seasonPosters: [
+              SeasonPosterChange(
+                groupKey: 'AOTs1',
+                newSourcePath: newSource.path,
+              ),
+            ],
+          ),
+        );
+
+        final newStored = (await episodeRepository.getGroupThumbnails(
+          created.id,
+        ))['AOTs1']!;
+        expect(newStored, isNot(oldStored));
+        expect(
+          newStored,
+          matches(RegExp('^thumbnails/${created.id}_s_[a-z0-9]{6}\\.png\$')),
+        );
+        final newFile = File(fixture.storagePaths.thumbnailFilePath(newStored));
+        expect(newFile.existsSync(), isTrue);
+        expect(oldFile.existsSync(), isFalse);
+        expect(fixture.listThumbnails().single.path, newFile.path);
+        expect(newSource.existsSync(), isTrue);
+      },
+    );
+
+    test('update removes a season poster, keeps the group row, and deletes the file', () async {
+      final source = fixture.writeTinyPng('sources/s3.png');
+      final created = await service.createAnime(
+        buildInput(
+          title: 'Remove Season',
+          seasonPosters: [
+            SeasonPosterChange(groupKey: 'AOTs3', newSourcePath: source.path),
+          ],
+        ),
+      );
+      final stored = (await episodeRepository.getGroupThumbnails(
+        created.id,
+      ))['AOTs3']!;
+      final file = File(fixture.storagePaths.thumbnailFilePath(stored));
+      expect(file.existsSync(), isTrue);
+
+      await service.updateAnime(
+        animeId: created.id,
+        input: buildInput(
+          title: 'Remove Season',
+          seasonPosters: const [
+            SeasonPosterChange(groupKey: 'AOTs3', remove: true),
+          ],
+        ),
+      );
+
+      expect(await episodeRepository.getGroupThumbnails(created.id), isEmpty);
+      final groups = await episodeRepository.getEpisodeGroups(created.id);
+      expect(groups.single.groupKey, 'AOTs3');
+      expect(groups.single.thumbnailPath, isNull);
+      expect(file.existsSync(), isFalse);
+      expect(fixture.listThumbnails(), isEmpty);
+      expect(source.existsSync(), isTrue);
+
+      // Repeating the removal or clearing an unknown season creates no row.
+      await service.updateAnime(
+        animeId: created.id,
+        input: buildInput(
+          title: 'Remove Season',
+          seasonPosters: const [
+            SeasonPosterChange(groupKey: 'AOTs3', remove: true),
+            SeasonPosterChange(groupKey: 'AOTs9', remove: true),
+          ],
+        ),
+      );
+      expect(
+        (await episodeRepository.getEpisodeGroups(created.id))
+            .map((group) => group.groupKey),
+        ['AOTs3'],
+      );
+    });
+
+    test(
+      'update without season changes leaves season posters and files untouched',
+      () async {
+        final source = fixture.writeTinyPng('sources/keep.png');
+        final created = await service.createAnime(
+          buildInput(
+            title: 'Keep Season',
+            seasonPosters: [
+              SeasonPosterChange(groupKey: 'AOTs1', newSourcePath: source.path),
+            ],
+          ),
+        );
+        final stored = (await episodeRepository.getGroupThumbnails(
+          created.id,
+        ))['AOTs1']!;
+        final file = File(fixture.storagePaths.thumbnailFilePath(stored));
+
+        final updated = await service.updateAnime(
+          animeId: created.id,
+          input: buildInput(title: 'Renamed Only'),
+        );
+
+        expect(updated.title, 'Renamed Only');
+        expect(await episodeRepository.getGroupThumbnails(created.id), {
+          'AOTs1': stored,
+        });
+        expect(file.existsSync(), isTrue);
+        expect(fixture.listThumbnails().single.path, file.path);
+        expect(source.existsSync(), isTrue);
+      },
+    );
+
+    test(
+      'same source image can be used for several seasons as separate files',
+      () async {
+        final shared = fixture.writeTinyPng('sources/shared.png');
+        final created = await service.createAnime(
+          buildInput(
+            title: 'Shared Poster',
+            seasonPosters: [
+              SeasonPosterChange(groupKey: 'S1', newSourcePath: shared.path),
+              SeasonPosterChange(groupKey: 'S2', newSourcePath: shared.path),
+            ],
+          ),
+        );
+
+        final posters = await episodeRepository.getGroupThumbnails(created.id);
+        expect(posters, hasLength(2));
+        expect(posters['S1'], isNot(posters['S2']));
+        final s1 = File(fixture.storagePaths.thumbnailFilePath(posters['S1']!));
+        final s2 = File(fixture.storagePaths.thumbnailFilePath(posters['S2']!));
+        expect(s1.existsSync(), isTrue);
+        expect(s2.existsSync(), isTrue);
+        expect(s1.readAsBytesSync(), TestStorageFixture.tinyPngBytes);
+        expect(s2.readAsBytesSync(), TestStorageFixture.tinyPngBytes);
+        expect(fixture.listThumbnails(), hasLength(2));
+        expect(shared.existsSync(), isTrue);
+
+        await service.updateAnime(
+          animeId: created.id,
+          input: buildInput(
+            title: 'Shared Poster',
+            seasonPosters: const [
+              SeasonPosterChange(groupKey: 'S1', remove: true),
+            ],
+          ),
+        );
+
+        expect(await episodeRepository.getGroupThumbnails(created.id), {
+          'S2': posters['S2'],
+        });
+        expect(s1.existsSync(), isFalse);
+        expect(s2.existsSync(), isTrue);
+      },
+    );
+
+    test('failed season poster update rolls back the transaction and removes new files', () async {
+      final oldSource = fixture.writeTinyPng('sources/old-s1.png');
+      final newSource = fixture.writeTinyPng('sources/new-s1.png');
+      final mainSource = fixture.writeTinyPng('sources/main.png');
+      final created = await service.createAnime(
+        buildInput(
+          title: 'Stable Season',
+          posterSourcePath: mainSource.path,
+          seasonPosters: [
+            SeasonPosterChange(
+              groupKey: 'AOTs1',
+              newSourcePath: oldSource.path,
+            ),
+          ],
+        ),
+      );
+      final oldStored = (await episodeRepository.getGroupThumbnails(
+        created.id,
+      ))['AOTs1']!;
+      final oldFile = File(fixture.storagePaths.thumbnailFilePath(oldStored));
+      final mainFile = File(
+        fixture.storagePaths.thumbnailFilePath(created.thumbnailPath!),
+      );
+      await db.customStatement(
+        "CREATE TRIGGER block_group_update BEFORE UPDATE ON episode_group "
+        "BEGIN SELECT RAISE(ABORT, 'blocked'); END;",
+      );
+      addTearDown(() async {
+        await db.customStatement('DROP TRIGGER IF EXISTS block_group_update');
+      });
+
+      await expectLater(
+        service.updateAnime(
+          animeId: created.id,
+          input: buildInput(
+            title: 'Should Not Apply',
+            seasonPosters: [
+              SeasonPosterChange(
+                groupKey: 'AOTs1',
+                newSourcePath: newSource.path,
+              ),
+            ],
+          ),
+        ),
+        throwsA(isA<PersistenceException>()),
+      );
+
+      final after = (await animeRepository.getAnimeById(created.id))!;
+      expect(after.title, 'Stable Season');
+      expect(await episodeRepository.getGroupThumbnails(created.id), {
+        'AOTs1': oldStored,
+      });
+      expect(oldFile.existsSync(), isTrue);
+      expect(mainFile.existsSync(), isTrue);
+      expect(fixture.listThumbnails().map((entity) => entity.path).toSet(), {
+        oldFile.path,
+        mainFile.path,
+      });
+      expect(newSource.existsSync(), isTrue);
+    });
+
+    test(
+      'failed season poster create rolls back and removes already copied files',
+      () async {
+        final valid = fixture.writeTinyPng('sources/valid.png');
+        final missingPath = p.join(
+          fixture.rootDirectory.path,
+          'sources',
+          'missing.png',
+        );
+
+        await expectLater(
+          service.createAnime(
+            buildInput(
+              title: 'Broken Season',
+              seasonPosters: [
+                SeasonPosterChange(
+                  groupKey: 'AOTs1',
+                  newSourcePath: valid.path,
+                ),
+                SeasonPosterChange(
+                  groupKey: 'AOTs2',
+                  newSourcePath: missingPath,
+                ),
+              ],
+            ),
+          ),
+          throwsA(isA<ValidationException>()),
+        );
+
+        expect(await animeRepository.getAllAnime(), isEmpty);
+        expect(await db.select(db.episodeGroupTable).get(), isEmpty);
+        expect(fixture.listThumbnails(), isEmpty);
+        expect(valid.existsSync(), isTrue);
+      },
+    );
+
+    test(
+      'deleteAnime removes the main poster and every season poster file',
+      () async {
+        final mainSource = fixture.writeTinyPng('sources/main.png');
+        final s1 = fixture.writeTinyPng('sources/s1.png');
+        final s2 = fixture.writeTinyPng('sources/s2.png');
+        final created = await service.createAnime(
+          buildInput(
+            title: 'Delete Seasons',
+            posterSourcePath: mainSource.path,
+            seasonPosters: [
+              SeasonPosterChange(groupKey: 'AOTs1', newSourcePath: s1.path),
+              SeasonPosterChange(groupKey: 'AOTs2', newSourcePath: s2.path),
+            ],
+          ),
+        );
+        final folderSnapshot = fixture.snapshotDirectory(animeFolder);
+        expect(fixture.listThumbnails(), hasLength(3));
+
+        await service.deleteAnime(created.id);
+
+        expect(await animeRepository.getAnimeById(created.id), isNull);
+        expect(await db.select(db.episodeGroupTable).get(), isEmpty);
+        expect(fixture.listThumbnails(), isEmpty);
+        expect(fixture.snapshotDirectory(animeFolder), folderSnapshot);
+        expect(mainSource.existsSync(), isTrue);
+        expect(s1.existsSync(), isTrue);
+        expect(s2.existsSync(), isTrue);
+      },
+    );
+
+    test('rejects a Main season poster and ignores no-op changes', () async {
+      final source = fixture.writeTinyPng('sources/poster.png');
+      await expectLater(
+        service.createAnime(
+          buildInput(
+            title: 'Main Poster Season',
+            seasonPosters: [
+              SeasonPosterChange(groupKey: '', newSourcePath: source.path),
+            ],
+          ),
+        ),
+        throwsA(isA<ValidationException>()),
+      );
+      expect(await animeRepository.getAllAnime(), isEmpty);
+      expect(fixture.listThumbnails(), isEmpty);
+
+      final created = await service.createAnime(
+        buildInput(
+          title: 'No-op Season',
+          seasonPosters: const [SeasonPosterChange(groupKey: 'AOTs1')],
+        ),
+      );
+      expect(await episodeRepository.getEpisodeGroups(created.id), isEmpty);
+      expect(fixture.listThumbnails(), isEmpty);
+    });
+
+    test('setSeasonPoster copies a season poster on demand and replaces the old file', () async {
+      final created = await service.createAnime(
+        buildInput(title: 'Inline Season'),
+      );
+      final firstSource = fixture.writeTinyPng('sources/inline-1.png');
+      final secondSource = fixture.writeTinyPng('sources/inline-2.png');
+
+      await service.setSeasonPoster(
+        animeId: created.id,
+        groupKey: 'Season 2',
+        sourcePath: firstSource.path,
+      );
+      final firstStored = (await episodeRepository.getGroupThumbnails(
+        created.id,
+      ))['Season 2']!;
+      expect(
+        firstStored,
+        matches(RegExp('^thumbnails/${created.id}_s_[a-z0-9]{6}\\.png\$')),
+      );
+      final firstFile = File(
+        fixture.storagePaths.thumbnailFilePath(firstStored),
+      );
+      expect(firstFile.existsSync(), isTrue);
+      final groups = await episodeRepository.getEpisodeGroups(created.id);
+      expect(groups.single.groupKey, 'Season 2');
+      expect(groups.single.thumbnailPath, firstStored);
+
+      await service.setSeasonPoster(
+        animeId: created.id,
+        groupKey: 'Season 2',
+        sourcePath: secondSource.path,
+      );
+      final secondStored = (await episodeRepository.getGroupThumbnails(
+        created.id,
+      ))['Season 2']!;
+      expect(secondStored, isNot(firstStored));
+      final secondFile = File(
+        fixture.storagePaths.thumbnailFilePath(secondStored),
+      );
+      expect(secondFile.existsSync(), isTrue);
+      expect(firstFile.existsSync(), isFalse);
+      expect(fixture.listThumbnails().single.path, secondFile.path);
+      expect(firstSource.existsSync(), isTrue);
+      expect(secondSource.existsSync(), isTrue);
+    });
+
+    test(
+      'setSeasonPoster failure keeps the old poster and removes the copy',
+      () async {
+        final oldSource = fixture.writeTinyPng('sources/inline-old.png');
+        final newSource = fixture.writeTinyPng('sources/inline-new.png');
+        final created = await service.createAnime(
+          buildInput(
+            title: 'Inline Failure',
+            seasonPosters: [
+              SeasonPosterChange(
+                groupKey: 'Season 1',
+                newSourcePath: oldSource.path,
+              ),
+            ],
+          ),
+        );
+        final oldStored = (await episodeRepository.getGroupThumbnails(
+          created.id,
+        ))['Season 1']!;
+        final oldFile = File(fixture.storagePaths.thumbnailFilePath(oldStored));
+        await db.customStatement(
+          "CREATE TRIGGER block_group_update BEFORE UPDATE ON episode_group "
+          "BEGIN SELECT RAISE(ABORT, 'blocked'); END;",
+        );
+        addTearDown(() async {
+          await db.customStatement('DROP TRIGGER IF EXISTS block_group_update');
+        });
+
+        await expectLater(
+          service.setSeasonPoster(
+            animeId: created.id,
+            groupKey: 'Season 1',
+            sourcePath: newSource.path,
+          ),
+          throwsA(isA<PersistenceException>()),
+        );
+
+        expect(await episodeRepository.getGroupThumbnails(created.id), {
+          'Season 1': oldStored,
+        });
+        expect(oldFile.existsSync(), isTrue);
+        expect(fixture.listThumbnails().single.path, oldFile.path);
+        expect(newSource.existsSync(), isTrue);
+
+        await expectLater(
+          service.setSeasonPoster(
+            animeId: created.id,
+            groupKey: '',
+            sourcePath: newSource.path,
+          ),
+          throwsA(isA<ValidationException>()),
+        );
+        await expectLater(
+          service.setSeasonPoster(
+            animeId: 9999,
+            groupKey: 'Season 1',
+            sourcePath: newSource.path,
+          ),
+          throwsA(isA<AnimeNotFoundException>()),
+        );
+      },
+    );
+  });
+
+  group('bulk favourite and delete operations', () {
+    Future<AnimeRecord> createWithFolder(
+      String title, {
+      bool favorite = false,
+      String? posterSourcePath,
+      List<SeasonPosterChange> seasonPosters = const [],
+    }) {
+      final folder = fixture.createAnimeFolder(
+        title.replaceAll(' ', '_'),
+        files: ['episode01.mkv'],
+      );
+      return service.createAnime(
+        buildInput(
+          title: title,
+          folderPath: folder.path,
+          favorite: favorite,
+          posterSourcePath: posterSourcePath,
+          seasonPosters: seasonPosters,
+        ),
+      );
+    }
+
+    Future<void> resetUpdatedAt(int animeId, DateTime value) async {
+      await (db.update(db.animeTable)
+            ..where((table) => table.id.equals(animeId)))
+          .write(AnimeTableCompanion(updatedAt: Value(value)));
+    }
+
+    test(
+      'setFavorites(true) favourites mixed selection and keeps others untouched',
+      () async {
+        final homeRepo = HomeCollectionRepository(db);
+        final category = await categoryRepository.createCategory('Action');
+        final custom = await homeRepo.createCollection('Custom');
+        final posterSource = fixture.writeTinyPng('sources/kept.png');
+        final selectedPlain = await createWithFolder('Alpha');
+        final alreadyFavourite = await createWithFolder(
+          'Beta',
+          favorite: true,
+        );
+        final untouched = await createWithFolder(
+          'Gamma',
+          posterSourcePath: posterSource.path,
+        );
+        await animeRepository.setCategoriesForAnime(selectedPlain.id, [
+          category.id,
+        ]);
+        await animeRepository.setCategoriesForAnime(untouched.id, [
+          category.id,
+        ]);
+        await homeRepo.applyCollectionChanges(
+          animeIds: [selectedPlain.id, alreadyFavourite.id],
+          addCollectionIds: [custom.id],
+        );
+        final oldTime = DateTime.utc(2024, 1, 2, 3, 4, 5);
+        await resetUpdatedAt(selectedPlain.id, oldTime);
+        await resetUpdatedAt(alreadyFavourite.id, oldTime);
+        await resetUpdatedAt(untouched.id, oldTime);
+        final untouchedBefore = (await animeRepository.getAnimeById(
+          untouched.id,
+        ))!;
+        final untouchedPoster = File(
+          fixture.storagePaths.thumbnailFilePath(
+            untouchedBefore.thumbnailPath!,
+          ),
+        );
+
+        final result = await service.setFavorites(
+          animeIds: [
+            selectedPlain.id,
+            alreadyFavourite.id,
+            selectedPlain.id,
+            9999,
+            alreadyFavourite.id,
+          ],
+          isFavorite: true,
+        );
+
+        expect(result.changedCount, 1);
+        expect(result.unchangedCount, 1);
+        expect(result.missingCount, 1);
+
+        final defaultTab = (await homeRepo.getCollections()).singleWhere(
+          (tab) => tab.isDefault,
+        );
+        final memberships = await homeRepo.getMemberships();
+        final afterPlain = (await animeRepository.getAnimeById(
+          selectedPlain.id,
+        ))!;
+        final afterFavourite = (await animeRepository.getAnimeById(
+          alreadyFavourite.id,
+        ))!;
+        final afterUntouched = (await animeRepository.getAnimeById(
+          untouched.id,
+        ))!;
+
+        expect(afterPlain.isFavorite, isTrue);
+        expect(afterPlain.updatedAt.isAfter(oldTime), isTrue);
+        expect(afterFavourite.isFavorite, isTrue);
+        expect(afterFavourite.updatedAt, oldTime);
+        expect(memberships[selectedPlain.id], {
+          defaultTab.id,
+          custom.id,
+        });
+        expect(memberships[alreadyFavourite.id], {
+          defaultTab.id,
+          custom.id,
+        });
+        expect(
+          (await animeRepository.getCategoriesForAnime(selectedPlain.id))
+              .map((category) => category.id),
+          [category.id],
+        );
+
+        expect(afterUntouched.isFavorite, isFalse);
+        expect(afterUntouched.updatedAt, oldTime);
+        expect(memberships.containsKey(untouched.id), isFalse);
+        expect(
+          (await animeRepository.getCategoriesForAnime(untouched.id))
+              .map((category) => category.id),
+          [category.id],
+        );
+        expect(untouchedPoster.existsSync(), isTrue);
+      },
+    );
+
+    test(
+      'setFavorites(false) removes Default membership, keeps custom membership, and is idempotent',
+      () async {
+        final homeRepo = HomeCollectionRepository(db);
+        final custom = await homeRepo.createCollection('Custom');
+        final favouriteA = await createWithFolder('Alpha', favorite: true);
+        final favouriteB = await createWithFolder('Beta', favorite: true);
+        final plain = await createWithFolder('Gamma');
+        final customOnly = await createWithFolder('Delta');
+        await homeRepo.applyCollectionChanges(
+          animeIds: [
+            favouriteA.id,
+            favouriteB.id,
+            plain.id,
+            customOnly.id,
+          ],
+          addCollectionIds: [custom.id],
+        );
+        final oldTime = DateTime.utc(2024, 2, 3, 4, 5, 6);
+        for (final anime in [favouriteA, favouriteB, plain, customOnly]) {
+          await resetUpdatedAt(anime.id, oldTime);
+        }
+        final defaultTab = (await homeRepo.getCollections()).singleWhere(
+          (tab) => tab.isDefault,
+        );
+
+        final result = await service.setFavorites(
+          animeIds: [favouriteA.id, favouriteB.id, plain.id, 7777],
+          isFavorite: false,
+        );
+
+        expect(result.changedCount, 2);
+        expect(result.unchangedCount, 1);
+        expect(result.missingCount, 1);
+
+        final memberships = await homeRepo.getMemberships();
+        final afterA = (await animeRepository.getAnimeById(favouriteA.id))!;
+        final afterB = (await animeRepository.getAnimeById(favouriteB.id))!;
+        final afterPlain = (await animeRepository.getAnimeById(plain.id))!;
+        final afterCustomOnly = (await animeRepository.getAnimeById(
+          customOnly.id,
+        ))!;
+
+        expect(afterA.isFavorite, isFalse);
+        expect(afterB.isFavorite, isFalse);
+        expect(afterA.updatedAt.isAfter(oldTime), isTrue);
+        expect(afterB.updatedAt, afterA.updatedAt);
+        expect(memberships[favouriteA.id], {custom.id});
+        expect(memberships[favouriteB.id], {custom.id});
+        expect(memberships[favouriteA.id]!.contains(defaultTab.id), isFalse);
+        expect(afterPlain.updatedAt, oldTime);
+        expect(afterPlain.isFavorite, isFalse);
+        expect(memberships[plain.id], {custom.id});
+        expect(afterCustomOnly.isFavorite, isFalse);
+        expect(afterCustomOnly.updatedAt, oldTime);
+        expect(memberships[customOnly.id], {custom.id});
+
+        final repeat = await service.setFavorites(
+          animeIds: [favouriteA.id, favouriteB.id, plain.id, customOnly.id],
+          isFavorite: false,
+        );
+
+        expect(repeat.changedCount, 0);
+        expect(repeat.unchangedCount, 4);
+        expect(repeat.missingCount, 0);
+        expect(
+          (await animeRepository.getAnimeById(favouriteA.id))!.updatedAt,
+          afterA.updatedAt,
+        );
+        expect(
+          (await animeRepository.getAnimeById(favouriteB.id))!.updatedAt,
+          afterB.updatedAt,
+        );
+        expect(
+          (await animeRepository.getAnimeById(plain.id))!.updatedAt,
+          oldTime,
+        );
+        expect(
+          (await animeRepository.getAnimeById(customOnly.id))!.updatedAt,
+          oldTime,
+        );
+      },
+    );
+
+    test('bulk operations handle empty input', () async {
+      final favorites = await service.setFavorites(
+        animeIds: const <int>[],
+        isFavorite: true,
+      );
+      expect(favorites.changedCount, 0);
+      expect(favorites.unchangedCount, 0);
+      expect(favorites.missingCount, 0);
+
+      final deleted = await service.deleteAnimes(const <int>[]);
+      expect(deleted.deletedCount, 0);
+      expect(deleted.missingCount, 0);
+    });
+
+    test('setFavorites rolls back completely when persistence fails', () async {
+      final plain = await createWithFolder('Alpha');
+      final oldTime = DateTime.utc(2024, 3, 4);
+      await resetUpdatedAt(plain.id, oldTime);
+      final homeTabsBefore = await db.select(db.homeTabTable).get();
+      final linksBefore = await db.select(db.animeHomeTabTable).get();
+      await createBlockUpdateTrigger();
+      addTearDown(dropBlockUpdateTrigger);
+
+      await expectLater(
+        service.setFavorites(animeIds: [plain.id], isFavorite: true),
+        throwsA(isA<PersistenceException>()),
+      );
+
+      final after = (await animeRepository.getAnimeById(plain.id))!;
+      expect(after.isFavorite, isFalse);
+      expect(after.updatedAt, oldTime);
+      final homeTabsAfter = await db.select(db.homeTabTable).get();
+      expect(
+        homeTabsAfter.map((tab) => tab.id),
+        homeTabsBefore.map((tab) => tab.id),
+      );
+      final linksAfter = await db.select(db.animeHomeTabTable).get();
+      expect(
+        linksAfter.map((link) => '${link.animeId}:${link.homeTabId}'),
+        linksBefore.map((link) => '${link.animeId}:${link.homeTabId}'),
+      );
+    });
+
+    test(
+      'deleteAnimes removes selected records, managed main and season posters, and cascades rows',
+      () async {
+        final homeRepo = HomeCollectionRepository(db);
+        final category = await categoryRepository.createCategory('Action');
+        final custom = await homeRepo.createCollection('Custom');
+        final sharedSource = fixture.writeTinyPng('sources/shared.png');
+        final folderA = fixture.createAnimeFolder(
+          'Delete_A',
+          files: ['episode01.mkv'],
+        );
+        final folderB = fixture.createAnimeFolder(
+          'Delete_B',
+          files: ['episode02.mkv'],
+        );
+        final folderC = fixture.createAnimeFolder(
+          'Keep_C',
+          files: ['episode03.mkv'],
+        );
+        final snapshotA = fixture.snapshotDirectory(folderA);
+        final snapshotB = fixture.snapshotDirectory(folderB);
+        final snapshotC = fixture.snapshotDirectory(folderC);
+
+        final animeA = await service.createAnime(
+          buildInput(
+            title: 'Alpha',
+            folderPath: folderA.path,
+            favorite: true,
+            posterSourcePath: sharedSource.path,
+          ),
+        );
+        await episodeRepository.applyScanResult(
+          animeId: animeA.id,
+          expectedFolderPath: animeA.folderPath,
+          files: [
+            ScannedEpisodeFile(
+              relPath: 'episode01.mkv',
+              fileName: 'episode01.mkv',
+              fileSize: 10,
+              groupKey: '',
+            ),
+          ],
+          scannedAt: DateTime.utc(2026, 1, 2),
+        );
+        await service.setSeasonPoster(
+          animeId: animeA.id,
+          groupKey: 'Season 1',
+          sourcePath: sharedSource.path,
+        );
+        final animeB = await service.createAnime(
+          buildInput(
+            title: 'Beta',
+            folderPath: folderB.path,
+            favorite: true,
+            posterSourcePath: sharedSource.path,
+            seasonPosters: [
+              SeasonPosterChange(
+                groupKey: 'S1',
+                newSourcePath: sharedSource.path,
+              ),
+              SeasonPosterChange(
+                groupKey: 'S2',
+                newSourcePath: sharedSource.path,
+              ),
+            ],
+          ),
+        );
+        final keep = await service.createAnime(
+          buildInput(
+            title: 'Gamma',
+            folderPath: folderC.path,
+            posterSourcePath: sharedSource.path,
+            seasonPosters: [
+              SeasonPosterChange(
+                groupKey: 'S1',
+                newSourcePath: sharedSource.path,
+              ),
+            ],
+          ),
+        );
+        await animeRepository.setCategoriesForAnime(animeA.id, [
+          category.id,
+        ]);
+        await animeRepository.setCategoriesForAnime(keep.id, [category.id]);
+        await homeRepo.applyCollectionChanges(
+          animeIds: [animeA.id, animeB.id, keep.id],
+          addCollectionIds: [custom.id],
+        );
+        expect(fixture.listThumbnails(), hasLength(7));
+
+        final aMain = File(
+          fixture.storagePaths.thumbnailFilePath(animeA.thumbnailPath!),
+        );
+        final aSeason = File(
+          fixture.storagePaths.thumbnailFilePath(
+            (await episodeRepository.getGroupThumbnails(
+              animeA.id,
+            ))['Season 1']!,
+          ),
+        );
+        final bMain = File(
+          fixture.storagePaths.thumbnailFilePath(animeB.thumbnailPath!),
+        );
+        final bSeasonFiles = [
+          for (final stored in (await episodeRepository.getGroupThumbnails(
+            animeB.id,
+          )).values)
+            File(fixture.storagePaths.thumbnailFilePath(stored)),
+        ];
+        final keepFiles = [
+          File(
+            fixture.storagePaths.thumbnailFilePath(keep.thumbnailPath!),
+          ),
+          File(
+            fixture.storagePaths.thumbnailFilePath(
+              (await episodeRepository.getGroupThumbnails(
+                keep.id,
+              ))['S1']!,
+            ),
+          ),
+        ];
+        for (final file in [
+          aMain,
+          aSeason,
+          bMain,
+          ...bSeasonFiles,
+          ...keepFiles,
+        ]) {
+          expect(file.existsSync(), isTrue);
+        }
+
+        final result = await service.deleteAnimes([
+          animeA.id,
+          animeB.id,
+          animeA.id,
+          4242,
+        ]);
+
+        expect(result.deletedCount, 2);
+        expect(result.missingCount, 1);
+        expect(await animeRepository.getAnimeById(animeA.id), isNull);
+        expect(await animeRepository.getAnimeById(animeB.id), isNull);
+        expect(await animeRepository.getAnimeById(keep.id), isNotNull);
+
+        for (final file in [aMain, aSeason, bMain, ...bSeasonFiles]) {
+          expect(file.existsSync(), isFalse);
+        }
+        for (final file in keepFiles) {
+          expect(file.existsSync(), isTrue);
+        }
+        expect(
+          fixture.listThumbnails().map((entity) => entity.path).toSet(),
+          keepFiles.map((file) => file.path).toSet(),
+        );
+
+        final remainingEpisodes = await db.select(db.episodeTable).get();
+        expect(
+          remainingEpisodes.where((row) => row.animeId == animeA.id),
+          isEmpty,
+        );
+        final remainingGroups = await db.select(db.episodeGroupTable).get();
+        expect(
+          remainingGroups.where((row) => row.animeId == animeA.id),
+          isEmpty,
+        );
+        expect(
+          remainingGroups.where((row) => row.animeId == animeB.id),
+          isEmpty,
+        );
+        expect(
+          remainingGroups.where((row) => row.animeId == keep.id),
+          hasLength(1),
+        );
+        final remainingLinks = await db.select(db.animeCategoryTable).get();
+        expect(
+          remainingLinks.where(
+            (row) => row.animeId == animeA.id || row.animeId == animeB.id,
+          ),
+          isEmpty,
+        );
+        expect(
+          (await animeRepository.getCategoriesForAnime(keep.id))
+              .map((category) => category.id),
+          [category.id],
+        );
+        final memberships = await homeRepo.getMemberships();
+        expect(memberships.containsKey(animeA.id), isFalse);
+        expect(memberships.containsKey(animeB.id), isFalse);
+        expect(memberships[keep.id], {custom.id});
+
+        expect(fixture.snapshotDirectory(folderA), snapshotA);
+        expect(fixture.snapshotDirectory(folderB), snapshotB);
+        expect(fixture.snapshotDirectory(folderC), snapshotC);
+        expect(sharedSource.existsSync(), isTrue);
+      },
+    );
+
+    test(
+      'deleteAnimes propagates persistence failures after earlier deletes',
+      () async {
+        final source = fixture.writeTinyPng('sources/bulk-delete.png');
+        final folderA = fixture.createAnimeFolder(
+          'Bulk_Fail_A',
+          files: ['a.mkv'],
+        );
+        final folderB = fixture.createAnimeFolder(
+          'Bulk_Fail_B',
+          files: ['b.mkv'],
+        );
+        final snapshotA = fixture.snapshotDirectory(folderA);
+        final snapshotB = fixture.snapshotDirectory(folderB);
+        final animeA = await service.createAnime(
+          buildInput(
+            title: 'Alpha',
+            folderPath: folderA.path,
+            posterSourcePath: source.path,
+          ),
+        );
+        final animeB = await service.createAnime(
+          buildInput(
+            title: 'Beta',
+            folderPath: folderB.path,
+            posterSourcePath: source.path,
+            seasonPosters: [
+              SeasonPosterChange(
+                groupKey: 'S1',
+                newSourcePath: source.path,
+              ),
+            ],
+          ),
+        );
+        final aFile = File(
+          fixture.storagePaths.thumbnailFilePath(animeA.thumbnailPath!),
+        );
+        final bMain = File(
+          fixture.storagePaths.thumbnailFilePath(animeB.thumbnailPath!),
+        );
+        final bSeason = File(
+          fixture.storagePaths.thumbnailFilePath(
+            (await episodeRepository.getGroupThumbnails(animeB.id))['S1']!,
+          ),
+        );
+        await db.customStatement(
+          'CREATE TRIGGER block_specific_anime_delete '
+          'BEFORE DELETE ON anime WHEN OLD.id = ${animeB.id} '
+          "BEGIN SELECT RAISE(ABORT, 'blocked'); END;",
+        );
+        addTearDown(() async {
+          await db.customStatement(
+            'DROP TRIGGER IF EXISTS block_specific_anime_delete',
+          );
+        });
+
+        await expectLater(
+          service.deleteAnimes([animeA.id, animeB.id]),
+          throwsA(isA<PersistenceException>()),
+        );
+
+        expect(await animeRepository.getAnimeById(animeA.id), isNull);
+        expect(aFile.existsSync(), isFalse);
+        expect(await animeRepository.getAnimeById(animeB.id), isNotNull);
+        expect(bMain.existsSync(), isTrue);
+        expect(bSeason.existsSync(), isTrue);
+        expect(fixture.listThumbnails(), hasLength(2));
+        expect(fixture.snapshotDirectory(folderA), snapshotA);
+        expect(fixture.snapshotDirectory(folderB), snapshotB);
+        expect(source.existsSync(), isTrue);
+      },
+    );
+  });
 }
 
 Future<int> _countLinks(AppDatabase db) async {

@@ -16,7 +16,8 @@ import '../../core/storage/storage_paths.dart';
 import '../../core/storage/storage_paths_provider.dart';
 import '../../core/theme/app_layout.dart';
 import '../../core/theme/app_theme_extensions.dart';
-import '../../data/db/database.dart' show AnimeRecord, Category, EpisodeRecord;
+import '../../data/db/database.dart'
+    show AnimeRecord, Category, EpisodeGroupRecord, EpisodeRecord;
 import '../../data/repositories/anime_repository.dart';
 import '../../data/repositories/episode_repository.dart';
 import '../../data/repositories/repository_exceptions.dart';
@@ -24,6 +25,7 @@ import '../../data/services/anime_management_service.dart';
 import '../../data/services/app_settings.dart';
 import '../../data/services/episode_models.dart';
 import '../../data/services/folder_status_service.dart';
+import '../anime_form/anime_form_data.dart' show validatePosterSelection;
 import '../library/library_models.dart';
 import '../library/library_providers.dart';
 import '../scanning/anime_scan_controller.dart';
@@ -56,6 +58,7 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
   int _lastScanErrorRevision = 0;
   bool _isTogglingFavorite = false;
   bool _isDeleting = false;
+  bool _isSavingSeasonPoster = false;
   EpisodeListController? _episodeController;
   final ScrollController _infoScrollController = ScrollController();
   final ScrollController _episodeScrollController = ScrollController();
@@ -172,7 +175,10 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
     final snapshot = scanSnapshots[anime.id];
     final availability =
         folderState.byPath[normalizeFolderStatusPath(anime.folderPath)];
-    final posterPath = _resolvePosterFile(anime, storagePaths);
+    final mainPosterPath = _resolvePosterFile(anime, storagePaths);
+    final seasonGroups =
+        ref.watch(episodeGroupsProvider(anime.id)).value ??
+        const <EpisodeGroupRecord>[];
 
     if (!_requestedInitialScan) {
       _requestedInitialScan = true;
@@ -188,6 +194,16 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
     return ListenableBuilder(
       listenable: episodeController,
       builder: (context, _) {
+        final selectedGroupKey = episodeController.selectedGroupKey;
+        final editableGroupKey =
+            selectedGroupKey != null && selectedGroupKey.isNotEmpty
+            ? selectedGroupKey
+            : null;
+        final seasonPosterPath = _resolveSeasonPosterFile(
+          groups: seasonGroups,
+          selectedGroupKey: editableGroupKey,
+          storagePaths: storagePaths,
+        );
         return Scaffold(
           appBar: episodeController.selectionActive
               ? _buildSelectionAppBar(episodeController)
@@ -197,7 +213,13 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
               final infoPanel = _buildInfoPanel(
                 context,
                 anime: anime,
-                posterPath: posterPath,
+                posterPath: seasonPosterPath ?? mainPosterPath,
+                onEditSeasonPoster: editableGroupKey == null
+                    ? null
+                    : () => unawaited(
+                        _chooseSeasonPoster(anime, editableGroupKey),
+                      ),
+                isSavingSeasonPoster: _isSavingSeasonPoster,
                 categoryNames: categoryNames,
                 snapshot: snapshot,
                 availability: availability,
@@ -640,6 +662,8 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
     BuildContext context, {
     required AnimeRecord anime,
     required String? posterPath,
+    required VoidCallback? onEditSeasonPoster,
+    required bool isSavingSeasonPoster,
     required List<String> categoryNames,
     required AnimeScanSnapshot? snapshot,
     required FolderAvailability? availability,
@@ -665,6 +689,8 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
               anime: anime,
               posterPath: posterPath,
               width: stackedPoster ? 200 : 180,
+              onEditSeasonPoster: onEditSeasonPoster,
+              isSavingSeasonPoster: isSavingSeasonPoster,
             );
             final metadata = _buildMetadata(
               context,
@@ -1286,6 +1312,63 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
     }
   }
 
+  Future<void> _chooseSeasonPoster(AnimeRecord anime, String groupKey) async {
+    if (_isSavingSeasonPoster) {
+      return;
+    }
+    String? selected;
+    try {
+      selected = await ref
+          .read(animeFilePickerProvider)
+          .pickImageFile(
+            title: 'Select season poster image',
+            initialDirectory: _initialDirectoryFor(anime.folderPath),
+          );
+    } catch (_) {
+      if (mounted) {
+        _showMessage('Could not open the image picker. Please try again.');
+      }
+      return;
+    }
+    if (selected == null || !mounted) {
+      return;
+    }
+    final validationError = validatePosterSelection(selected);
+    if (validationError != null) {
+      _showMessage(validationError);
+      return;
+    }
+    setState(() {
+      _isSavingSeasonPoster = true;
+    });
+    try {
+      await ref
+          .read(animeManagementServiceProvider)
+          .setSeasonPoster(
+            animeId: anime.id,
+            groupKey: groupKey,
+            sourcePath: selected,
+          );
+      if (mounted) {
+        _showMessage('Season poster updated.');
+      }
+    } on RepositoryException catch (error) {
+      if (mounted) {
+        _showMessage(error.message);
+      }
+    } catch (_) {
+      if (mounted) {
+        _showMessage('Could not save the season poster. Please try again.');
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSavingSeasonPoster = false;
+        });
+      }
+    }
+  }
+
   Future<void> _confirmDelete(AnimeRecord anime) async {
     final messenger = ScaffoldMessenger.of(context);
     final confirmed = await showDeleteAnimeDialog(context, anime);
@@ -1443,6 +1526,39 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
     }
   }
 
+  /// Absolute file of the selected subfolder group's season poster.
+  ///
+  /// Returns `null` for All, Main, a season without a poster, or a poster file
+  /// that no longer exists on disk, so the caller falls back to the main poster.
+  String? _resolveSeasonPosterFile({
+    required List<EpisodeGroupRecord> groups,
+    required String? selectedGroupKey,
+    required StoragePaths storagePaths,
+  }) {
+    if (selectedGroupKey == null || selectedGroupKey.isEmpty) {
+      return null;
+    }
+    for (final group in groups) {
+      if (group.groupKey != selectedGroupKey) {
+        continue;
+      }
+      final stored = group.thumbnailPath;
+      if (stored == null) {
+        return null;
+      }
+      try {
+        final absolute = storagePaths.thumbnailFilePath(stored);
+        if (!File(absolute).existsSync()) {
+          return null;
+        }
+        return absolute;
+      } catch (_) {
+        return null;
+      }
+    }
+    return null;
+  }
+
   double? _episodeProgressFraction(AnimeRecord anime, EpisodeCounts? counts) {
     if (counts != null && counts.hasEpisodes && counts.total > 0) {
       return (counts.watched / counts.total).clamp(0.0, 1.0).toDouble();
@@ -1524,11 +1640,15 @@ class _DetailPoster extends StatelessWidget {
     required this.anime,
     required this.posterPath,
     required this.width,
+    this.onEditSeasonPoster,
+    this.isSavingSeasonPoster = false,
   });
 
   final AnimeRecord anime;
   final String? posterPath;
   final double width;
+  final VoidCallback? onEditSeasonPoster;
+  final bool isSavingSeasonPoster;
 
   @override
   Widget build(BuildContext context) {
@@ -1536,15 +1656,73 @@ class _DetailPoster extends StatelessWidget {
       width: width,
       child: AspectRatio(
         aspectRatio: 2 / 3,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(14),
-          child: AnimePosterImage(
-            key: const Key('detail-poster'),
-            anime: anime,
-            posterPath: posterPath,
-            cacheWidth: 600,
-          ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ClipRRect(
+              key: const Key('detail-poster'),
+              borderRadius: BorderRadius.circular(14),
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                layoutBuilder: (currentChild, previousChildren) => Stack(
+                  fit: StackFit.expand,
+                  children: [...previousChildren, ?currentChild],
+                ),
+                child: AnimePosterImage(
+                  key: ValueKey<String>(posterPath ?? 'placeholder'),
+                  anime: anime,
+                  posterPath: posterPath,
+                  cacheWidth: 600,
+                ),
+              ),
+            ),
+            if (onEditSeasonPoster != null)
+              Positioned(
+                top: 8,
+                right: 8,
+                child: _SeasonPosterEditButton(
+                  onPressed: isSavingSeasonPoster ? null : onEditSeasonPoster,
+                  isSaving: isSavingSeasonPoster,
+                ),
+              ),
+          ],
         ),
+      ),
+    );
+  }
+}
+
+class _SeasonPosterEditButton extends StatelessWidget {
+  const _SeasonPosterEditButton({
+    required this.onPressed,
+    required this.isSaving,
+  });
+
+  final VoidCallback? onPressed;
+  final bool isSaving;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Material(
+      color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.92),
+      shape: const CircleBorder(),
+      clipBehavior: Clip.antiAlias,
+      elevation: 1,
+      child: IconButton(
+        key: const Key('detail-season-poster-edit'),
+        tooltip: 'Change season poster',
+        onPressed: onPressed,
+        constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+        padding: EdgeInsets.zero,
+        iconSize: 18,
+        icon: isSaving
+            ? const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.photo_camera_outlined),
       ),
     );
   }

@@ -83,6 +83,38 @@ void main() {
     },
   );
 
+  test('uses the season naming format when copying season posters', () async {
+    final source = fixture.writeTinyPng('sources/season.png');
+
+    final stored = await service.copyPoster(
+      animeId: 7,
+      sourcePath: source.path,
+      season: true,
+    );
+
+    expect(stored, matches(RegExp(r'^thumbnails/7_s_[a-z0-9]{6}\.png$')));
+    expect(StoragePaths.normalizeStoredThumbnailPath(stored), stored);
+    final copied = File(fixture.storagePaths.thumbnailFilePath(stored));
+    expect(copied.existsSync(), isTrue);
+    expect(copied.readAsBytesSync(), TestStorageFixture.tinyPngBytes);
+    expect(source.existsSync(), isTrue);
+
+    final existingSeason = File(
+      p.join(fixture.thumbnailsDirectory, '3_s_aaaaaa.png'),
+    )..writeAsBytesSync([9, 9, 9]);
+    final collisionService = ThumbnailStorageService(
+      fixture.storagePaths,
+      random: _TokenSequenceRandom([0, 1]),
+    );
+    final second = await collisionService.copyPoster(
+      animeId: 3,
+      sourcePath: source.path,
+      season: true,
+    );
+    expect(second, 'thumbnails/3_s_bbbbbb.png');
+    expect(existingSeason.readAsBytesSync(), [9, 9, 9]);
+  });
+
   test('rejects unsupported, missing, and directory poster sources', () async {
     final unsupported = fixture.writeFile('poster.gif', [1, 2, 3]);
     final noExtension = fixture.writeFile('poster', [1, 2, 3]);

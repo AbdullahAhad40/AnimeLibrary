@@ -111,6 +111,7 @@ void main() {
     expect(find.byKey(const Key('home-empty-default')), findsOneWidget);
     expect(find.text('No favourites yet'), findsOneWidget);
     expect(find.byKey(const Key('home-collection-grid')), findsNothing);
+    expect(find.byKey(const Key('home-search-field')), findsNothing);
     expect(find.byKey(const Key('home-selection-count')), findsNothing);
     expect(find.byKey(const Key('continue-watching-row')), findsNothing);
   });
@@ -525,6 +526,11 @@ void main() {
       find.byKey(ValueKey('home-collection-tab-${seasonal.id}')),
     );
     expect(find.byKey(const Key('home-selection-count')), findsNothing);
+    expect(find.byKey(const Key('home-select-button')), findsOneWidget);
+    expect(
+      find.byKey(ValueKey('home-card-checkbox-${alpha.id}')),
+      findsNothing,
+    );
     expect(find.byKey(ValueKey('home-anime-card-${alpha.id}')), findsOneWidget);
     expect(find.byKey(ValueKey('home-anime-card-${beta.id}')), findsNothing);
   });

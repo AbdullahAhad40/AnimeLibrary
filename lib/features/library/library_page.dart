@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderException;
 import 'package:go_router/go_router.dart';
@@ -8,15 +9,17 @@ import '../../core/router/app_router.dart';
 import '../../core/storage/storage_paths.dart';
 import '../../core/storage/storage_paths_provider.dart';
 import '../../core/theme/app_layout.dart';
-import '../../data/db/database.dart' show AnimeRecord, Category;
+import '../../data/db/database.dart' show AnimeRecord;
 import '../../data/repositories/anime_repository.dart';
 import '../../data/repositories/repository_exceptions.dart';
 import '../../data/services/anime_management_service.dart';
 import '../../data/services/app_settings.dart';
 import '../../data/services/episode_models.dart';
 import '../../data/services/folder_status_service.dart';
+import '../../shared/selection/anime_selection.dart';
 import '../../shared/widgets/anime_poster_card.dart';
 import '../../shared/widgets/anime_poster_image.dart';
+import '../../shared/widgets/bulk_delete_dialog.dart';
 import '../../shared/widgets/delete_anime_dialog.dart';
 import '../../shared/widgets/empty_state.dart';
 import '../anime_detail/episode_providers.dart';
@@ -25,9 +28,11 @@ import 'library_providers.dart';
 import 'library_query.dart';
 import 'widgets/library_filter_dialog.dart';
 import 'widgets/library_loading_grid.dart';
+import 'widgets/library_selection_bar.dart';
 import 'widgets/library_toolbar.dart';
 
-/// Poster-based anime library with search, filters, sorting, and folder status.
+/// Poster-based anime library with search, filters, sorting, folder status, and
+/// bulk selection.
 class LibraryPage extends ConsumerStatefulWidget {
   const LibraryPage({super.key});
 
@@ -38,6 +43,7 @@ class LibraryPage extends ConsumerStatefulWidget {
 class _LibraryPageState extends ConsumerState<LibraryPage> {
   late final TextEditingController _searchController;
   final ScrollController _gridScrollController = ScrollController();
+  late final FocusScopeNode _pageFocusScopeNode;
 
   @override
   void initState() {
@@ -45,21 +51,29 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     _searchController = TextEditingController(
       text: ref.read(libraryFilterControllerProvider).query,
     );
+    // Give the page its own focus scope so controls that lose focus (for
+    // example the search field unfocusing on a desktop click outside) fall
+    // back inside the Escape shortcut subtree instead of the route scope.
+    _pageFocusScopeNode = FocusScopeNode(
+      debugLabel: 'Library page',
+      traversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
+    );
   }
 
   @override
   void dispose() {
     _gridScrollController.dispose();
     _searchController.dispose();
+    _pageFocusScopeNode.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final entriesAsync = ref.watch(libraryEntriesProvider);
-    final categoriesAsync = ref.watch(libraryCategoriesProvider);
     final filters = ref.watch(libraryFilterControllerProvider);
-    final sort = ref.watch(librarySortControllerProvider);
+    final selection = ref.watch(librarySelectionProvider);
+    final view = ref.watch(libraryViewProvider);
     final appSettings = ref.watch(appSettingsProvider).value;
     final checkFolders =
         appSettings?.checkFoldersAtStartup ??
@@ -70,6 +84,11 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     final storagePaths = ref.watch(storagePathsProvider);
     final episodeCounts = ref.watch(episodeCountsProvider).value;
     final entries = entriesAsync.value;
+
+    ref.listen<LibraryView>(libraryViewProvider, (previous, next) {
+      final visibleIds = {for (final entry in next.visible) entry.anime.id};
+      ref.read(librarySelectionProvider.notifier).retainVisible(visibleIds);
+    });
 
     final Widget body;
     if (entries == null && entriesAsync.hasError) {
@@ -86,16 +105,13 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       if (items.isEmpty) {
         body = _EmptyLibrary(onAdd: () => _openAdd(context));
       } else {
-        final categories = categoriesAsync.value ?? const <Category>[];
-        final view = buildLibraryView(
-          entries: items,
-          filters: filters,
-          sort: sort,
-          folderAvailability: folderState.byPath,
-          existingCategoryIds: categories
-              .map((category) => category.id)
-              .toSet(),
-        );
+        final selectionActive = selection.selectionMode;
+        final Set<int> visibleIds = {
+          for (final entry in view.visible) entry.anime.id,
+        };
+        final Set<int> selectedVisibleIds = selectionActive
+            ? selection.selectedIds.intersection(visibleIds)
+            : const <int>{};
         body = Column(
           children: [
             LibraryToolbar(
@@ -106,6 +122,25 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
               onOpenFilters: _openFilters,
               onSortSelected: _selectSort,
             ),
+            if (selectionActive)
+              LibrarySelectionBar(
+                selectedCount: selectedVisibleIds.length,
+                visibleCount: visibleIds.length,
+                onSelectAll: () => ref
+                    .read(librarySelectionProvider.notifier)
+                    .selectAll(visibleIds),
+                onClearSelection: () => ref
+                    .read(librarySelectionProvider.notifier)
+                    .clearSelection(),
+                onFavouriteSelected: () =>
+                    _setFavouriteSelected(selectedVisibleIds, isFavorite: true),
+                onUnfavouriteSelected: () => _setFavouriteSelected(
+                  selectedVisibleIds,
+                  isFavorite: false,
+                ),
+                onDeleteSelected: () => _deleteSelected(selectedVisibleIds),
+                onDone: _exitSelectionMode,
+              ),
             Expanded(
               child: view.visible.isEmpty
                   ? _NoResults(
@@ -117,6 +152,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                       storagePaths,
                       folderState,
                       episodeCounts,
+                      selectionActive: selectionActive,
+                      selectedVisibleIds: selectedVisibleIds,
                     ),
             ),
           ],
@@ -124,15 +161,43 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       }
     }
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Anime')),
-      floatingActionButton: FloatingActionButton.extended(
-        key: const Key('add-anime-button'),
-        onPressed: () => _openAdd(context),
-        icon: const Icon(Icons.add),
-        label: const Text('Add anime'),
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        if (selection.selectionMode)
+          const SingleActivator(LogicalKeyboardKey.escape): _exitSelectionMode,
+      },
+      child: FocusScope(
+        node: _pageFocusScopeNode,
+        autofocus: true,
+        child: Scaffold(
+          appBar: AppBar(
+            title: const Text('Anime'),
+            actions: [
+              Padding(
+                padding: const EdgeInsets.only(right: 16),
+                child: OutlinedButton.icon(
+                  key: const Key('library-select-button'),
+                  onPressed:
+                      (entries?.isNotEmpty ?? false) && !selection.selectionMode
+                      ? _enterSelectionMode
+                      : null,
+                  icon: const Icon(Icons.checklist_rounded, size: 18),
+                  label: const Text('Select'),
+                ),
+              ),
+            ],
+          ),
+          floatingActionButton: selection.selectionMode
+              ? null
+              : FloatingActionButton.extended(
+                  key: const Key('add-anime-button'),
+                  onPressed: () => _openAdd(context),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add anime'),
+                ),
+          body: body,
+        ),
       ),
-      body: body,
     );
   }
 
@@ -156,8 +221,10 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     List<AnimeLibraryEntry> entries,
     StoragePaths storagePaths,
     FolderAvailabilityState folderState,
-    Map<int, EpisodeCounts>? episodeCounts,
-  ) {
+    Map<int, EpisodeCounts>? episodeCounts, {
+    required bool selectionActive,
+    required Set<int> selectedVisibleIds,
+  }) {
     return Scrollbar(
       controller: _gridScrollController,
       thumbVisibility: true,
@@ -183,6 +250,13 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
             onOpen: () => _openDetail(context, anime.id),
             onEdit: () => _openEdit(context, anime.id),
             onDelete: () => _confirmDelete(context, anime),
+            selectionMode: selectionActive,
+            selected: selectionActive && selectedVisibleIds.contains(anime.id),
+            onToggleSelected: selectionActive
+                ? () => _toggleSelected(anime.id)
+                : null,
+            onLongPress: () => _handleLongPress(anime.id),
+            selectionCheckboxKey: ValueKey('library-card-checkbox-${anime.id}'),
           );
         },
       ),
@@ -194,6 +268,29 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     FolderAvailabilityState folderState,
   ) {
     return folderState.byPath[normalizeFolderStatusPath(anime.folderPath)];
+  }
+
+  void _enterSelectionMode() {
+    ref.read(librarySelectionProvider.notifier).enterSelection();
+    _pageFocusScopeNode.requestFocus();
+  }
+
+  void _handleLongPress(int animeId) {
+    final controller = ref.read(librarySelectionProvider.notifier);
+    if (ref.read(librarySelectionProvider).selectionMode) {
+      controller.toggleSelected(animeId);
+    } else {
+      controller.startSelectionWith(animeId);
+      _pageFocusScopeNode.requestFocus();
+    }
+  }
+
+  void _toggleSelected(int animeId) {
+    ref.read(librarySelectionProvider.notifier).toggleSelected(animeId);
+  }
+
+  void _exitSelectionMode() {
+    ref.read(librarySelectionProvider.notifier).exitSelection();
   }
 
   void _openFilters() {
@@ -256,6 +353,84 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       _showMessengerMessage(
         messenger,
         'Could not delete the anime. Please try again.',
+      );
+    }
+  }
+
+  Future<void> _setFavouriteSelected(
+    Set<int> animeIds, {
+    required bool isFavorite,
+  }) async {
+    if (animeIds.isEmpty) {
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    final ids = animeIds.toList()..sort();
+    try {
+      final result = await ref
+          .read(animeManagementServiceProvider)
+          .setFavorites(animeIds: ids, isFavorite: isFavorite);
+      if (!mounted) {
+        return;
+      }
+      _exitSelectionMode();
+      final baseMessage = isFavorite
+          ? (result.changedCount == 0
+                ? 'Selected anime were already favourites.'
+                : '${result.changedCount} anime added to favourites.')
+          : (result.changedCount == 0
+                ? 'Selected anime were not favourites.'
+                : '${result.changedCount} anime removed from favourites.');
+      final missingMessage = result.missingCount > 0
+          ? ' ${result.missingCount} selected anime were no longer available.'
+          : '';
+      _showMessengerMessage(messenger, '$baseMessage$missingMessage');
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      _showMessengerMessage(
+        messenger,
+        'Could not update the selected anime. Please try again.',
+      );
+    }
+  }
+
+  Future<void> _deleteSelected(Set<int> animeIds) async {
+    if (animeIds.isEmpty) {
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    final ids = animeIds.toList()..sort();
+    final confirmed = await showBulkDeleteAnimeDialog(
+      context,
+      count: ids.length,
+    );
+    if (!confirmed || !mounted) {
+      return;
+    }
+    try {
+      final result = await ref
+          .read(animeManagementServiceProvider)
+          .deleteAnimes(ids);
+      if (!mounted) {
+        return;
+      }
+      _exitSelectionMode();
+      final missingMessage = result.missingCount > 0
+          ? ' ${result.missingCount} selected anime were no longer available.'
+          : '';
+      _showMessengerMessage(
+        messenger,
+        '${result.deletedCount} anime deleted from the library.$missingMessage',
+      );
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      _showMessengerMessage(
+        messenger,
+        'Could not delete the selected anime. Please try again.',
       );
     }
   }

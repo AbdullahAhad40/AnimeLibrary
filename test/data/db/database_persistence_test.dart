@@ -83,7 +83,7 @@ void main() {
         final version = await secondSession
             .customSelect('PRAGMA user_version')
             .getSingle();
-        expect(version.data['user_version'], 3);
+        expect(version.data['user_version'], 4);
 
         final settings = SettingsRepository(secondSession);
         expect(await settings.getThemeMode(), ThemeMode.dark);

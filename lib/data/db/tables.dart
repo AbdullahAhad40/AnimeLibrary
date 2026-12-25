@@ -138,6 +138,10 @@ class EpisodeGroupTable extends Table {
   TextColumn get displayName => text().nullable()();
   IntColumn get sortOrder => integer().withDefault(const Constant(0))();
 
+  /// Optional season poster stored relative to `userdata/`, e.g.
+  /// `thumbnails/12_s_a1b2c3.jpg`. Null means fall back to the main poster.
+  TextColumn get thumbnailPath => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {animeId, groupKey};
 }

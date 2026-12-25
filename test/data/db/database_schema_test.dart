@@ -47,13 +47,13 @@ void main() {
   }
 
   test(
-    'creates schema version 3 with all tables and foreign keys enabled',
+    'creates schema version 4 with all tables and foreign keys enabled',
     () async {
       await db.ensureInitialized();
 
-      expect(db.schemaVersion, 3);
+      expect(db.schemaVersion, 4);
       final version = await db.customSelect('PRAGMA user_version').getSingle();
-      expect(version.data['user_version'], 3);
+      expect(version.data['user_version'], 4);
       final foreignKeys = await db
           .customSelect('PRAGMA foreign_keys')
           .getSingle();
@@ -188,6 +188,7 @@ void main() {
         contains('"group_key" TEXT NOT NULL'),
         contains('"display_name" TEXT NULL'),
         contains('"sort_order" INTEGER NOT NULL DEFAULT 0'),
+        contains('"thumbnail_path" TEXT NULL'),
         contains('PRIMARY KEY ("anime_id", "group_key")'),
       ),
     );

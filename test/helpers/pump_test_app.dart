@@ -6,6 +6,7 @@ import 'package:anime_library/data/db/database.dart';
 import 'package:anime_library/data/db/database_provider.dart';
 import 'package:anime_library/data/services/folder_scan_service.dart';
 import 'package:anime_library/data/services/folder_status_service.dart';
+import 'package:anime_library/data/services/season_group_detector.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fake_explorer_service.dart';
 import 'fake_folder_scan_service.dart';
 import 'fake_folder_status_service.dart';
+import 'fake_season_group_detector.dart';
 import 'test_database.dart';
 
 Future<AppDatabase> pumpTestApp(
@@ -22,6 +24,7 @@ Future<AppDatabase> pumpTestApp(
   Override? storagePathsOverride,
   FolderStatusService? folderStatusService,
   FolderScanService? folderScanService,
+  SeasonGroupDetector? seasonGroupDetector,
   ExplorerService? explorerService,
   List<Override> overrides = const [],
 }) async {
@@ -43,6 +46,9 @@ Future<AppDatabase> pumpTestApp(
         ),
         folderScanServiceProvider.overrideWithValue(
           folderScanService ?? createDefaultTestFolderScanService(),
+        ),
+        seasonGroupDetectorProvider.overrideWithValue(
+          seasonGroupDetector ?? FakeSeasonGroupDetector(),
         ),
         explorerServiceProvider.overrideWithValue(
           explorerService ?? defaultTestExplorerService(),

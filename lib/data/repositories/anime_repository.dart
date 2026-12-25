@@ -19,6 +19,24 @@ class AnimeLibraryEntry {
   final Set<int> categoryIds;
 }
 
+/// Outcome of a bulk favourite update.
+class AnimeBulkFavoriteResult {
+  const AnimeBulkFavoriteResult({
+    required this.changedCount,
+    required this.unchangedCount,
+    required this.missingCount,
+  });
+
+  /// Records whose favourite flag differed and were updated.
+  final int changedCount;
+
+  /// Existing records already in the requested favourite state.
+  final int unchangedCount;
+
+  /// Requested IDs that no longer exist and were skipped.
+  final int missingCount;
+}
+
 class AnimeRepository {
   AnimeRepository(this._db);
 
@@ -172,7 +190,8 @@ class AnimeRepository {
   }
 
   /// Inserts an anime row, copies an optional poster through [posterWriter],
-  /// and replaces its category links in one transaction.
+  /// runs an optional [seasonPosterWriter] (e.g. to upsert season posters) and
+  /// replaces its category links in one transaction.
   ///
   /// Scanner fields remain `NULL` because video scanning is deferred.
   Future<AnimeRecord> createAnimeWithCategories({
@@ -185,6 +204,7 @@ class AnimeRepository {
     bool isFavorite = false,
     Iterable<int> categoryIds = const <int>[],
     Future<String> Function(int animeId)? posterWriter,
+    Future<void> Function(int animeId)? seasonPosterWriter,
   }) async {
     final normalizedTitle = _validateTitle(title);
     final normalizedFolderPath = _validateFolderPath(folderPath);
@@ -229,6 +249,10 @@ class AnimeRepository {
           );
         }
 
+        if (seasonPosterWriter != null) {
+          await seasonPosterWriter(id);
+        }
+
         await _replaceCategoryLinks(id, uniqueCategoryIds);
         await _syncDefaultCollectionMembership(id, isFavorite: isFavorite);
         final saved = await _findById(id);
@@ -241,8 +265,9 @@ class AnimeRepository {
   }
 
   /// Updates an anime row, optionally writes/removes its poster through
-  /// [posterWriter]/[removePoster], and replaces its category links in one
-  /// transaction while preserving `created_at`.
+  /// [posterWriter]/[removePoster], runs an optional [seasonPosterWriter]
+  /// inside the same transaction, and replaces its category links while
+  /// preserving `created_at`.
   ///
   /// Cached scanner fields (`video_count`/`last_scanned_at`) are preserved
   /// while the stored folder path is unchanged and cleared in the same
@@ -260,6 +285,7 @@ class AnimeRepository {
     Iterable<int> categoryIds = const <int>[],
     Future<String> Function(int animeId)? posterWriter,
     bool removePoster = false,
+    Future<void> Function(int animeId)? seasonPosterWriter,
   }) async {
     if (posterWriter != null && removePoster) {
       throw const ValidationException(
@@ -316,6 +342,9 @@ class AnimeRepository {
         )..where((table) => table.id.equals(animeId))).write(companion);
         if (updated == 0) {
           throw AnimeNotFoundException(animeId);
+        }
+        if (seasonPosterWriter != null) {
+          await seasonPosterWriter(animeId);
         }
         await _replaceCategoryLinks(animeId, uniqueCategoryIds);
         await _syncDefaultCollectionMembership(animeId, isFavorite: isFavorite);
@@ -482,6 +511,58 @@ class AnimeRepository {
     });
   }
 
+  /// Sets the favourite flag for multiple anime in one transaction.
+  ///
+  /// IDs are deduplicated and sorted; missing IDs are skipped and counted.
+  /// Only records whose flag actually changes are written with a common
+  /// `updatedAt`. Default Home collection membership is synchronized for all
+  /// existing targeted records while custom collection links are untouched.
+  Future<AnimeBulkFavoriteResult> setAnimeFavorites({
+    required Iterable<int> animeIds,
+    required bool isFavorite,
+  }) async {
+    final uniqueIds = animeIds.toSet().toList()..sort();
+    if (uniqueIds.isEmpty) {
+      return const AnimeBulkFavoriteResult(
+        changedCount: 0,
+        unchangedCount: 0,
+        missingCount: 0,
+      );
+    }
+    return _guard('Could not update the anime records.', () {
+      return _db.transaction(() async {
+        final existingRows = await (_db.select(
+          _db.animeTable,
+        )..where((table) => table.id.isIn(uniqueIds))).get();
+        final missingCount = uniqueIds.length - existingRows.length;
+        final changedRows = existingRows
+            .where((row) => row.isFavorite != isFavorite)
+            .toList(growable: false);
+        final unchangedCount = existingRows.length - changedRows.length;
+        if (changedRows.isNotEmpty) {
+          final changedIds = [for (final row in changedRows) row.id];
+          await (_db.update(
+            _db.animeTable,
+          )..where((table) => table.id.isIn(changedIds))).write(
+            AnimeTableCompanion(
+              isFavorite: Value(isFavorite),
+              updatedAt: Value(DateTime.now().toUtc()),
+            ),
+          );
+        }
+        await _syncDefaultCollectionMemberships(
+          [for (final row in existingRows) row.id],
+          isFavorite: isFavorite,
+        );
+        return AnimeBulkFavoriteResult(
+          changedCount: changedRows.length,
+          unchangedCount: unchangedCount,
+          missingCount: missingCount,
+        );
+      });
+    });
+  }
+
   Future<void> setCategoriesForAnime(
     int animeId,
     Iterable<int> categoryIds,
@@ -538,6 +619,57 @@ class AnimeRepository {
   Future<void> _syncDefaultCollectionMembership(
     int animeId, {
     required bool isFavorite,
+  }) {
+    return _syncDefaultCollectionMemberships(
+      [animeId],
+      isFavorite: isFavorite,
+    );
+  }
+
+  /// Synchronizes Default Home collection membership for [animeIds] inside
+  /// the caller's transaction, resolving or creating the Default tab once.
+  Future<void> _syncDefaultCollectionMemberships(
+    Iterable<int> animeIds, {
+    required bool isFavorite,
+  }) async {
+    final ids = animeIds.toSet().toList(growable: false);
+    if (ids.isEmpty) {
+      return;
+    }
+    final defaultTab = await _resolveDefaultCollectionTab(
+      allowCreate: isFavorite,
+    );
+    if (defaultTab == null) {
+      return;
+    }
+    if (isFavorite) {
+      await _db.batch((batch) {
+        batch.insertAll(
+          _db.animeHomeTabTable,
+          [
+            for (final animeId in ids)
+              AnimeHomeTabTableCompanion.insert(
+                animeId: animeId,
+                homeTabId: defaultTab.id,
+              ),
+          ],
+          mode: InsertMode.insertOrIgnore,
+        );
+      });
+    } else {
+      await (_db.delete(_db.animeHomeTabTable)..where(
+            (table) =>
+                table.animeId.isIn(ids) &
+                table.homeTabId.equals(defaultTab.id),
+          ))
+          .go();
+    }
+  }
+
+  /// Finds the marked Default tab, optionally promoting a tab named "Default"
+  /// or creating one when favouriting.
+  Future<HomeTab?> _resolveDefaultCollectionTab({
+    required bool allowCreate,
   }) async {
     final marked =
         await (_db.select(_db.homeTabTable)
@@ -545,53 +677,34 @@ class AnimeRepository {
               ..orderBy([(table) => OrderingTerm.asc(table.id)])
               ..limit(1))
             .getSingleOrNull();
-    var defaultTab = marked;
-    if (defaultTab == null && isFavorite) {
-      final named =
-          await (_db.select(_db.homeTabTable)
-                ..where((table) => table.name.lower().equals('default')))
-              .getSingleOrNull();
-      if (named != null) {
-        await (_db.update(_db.homeTabTable)
-              ..where((table) => table.id.equals(named.id)))
-            .write(const HomeTabTableCompanion(isDefault: Value(true)));
-        defaultTab = named.copyWith(isDefault: true);
-      } else {
-        final id = await _db
-            .into(_db.homeTabTable)
-            .insert(
-              HomeTabTableCompanion.insert(
-                name: 'Default',
-                sortOrder: const Value(0),
-                isDefault: const Value(true),
-              ),
-            );
-        defaultTab = await (_db.select(
-          _db.homeTabTable,
-        )..where((table) => table.id.equals(id))).getSingle();
-      }
+    if (marked != null) {
+      return marked;
     }
-    if (defaultTab == null) {
-      return;
+    if (!allowCreate) {
+      return null;
     }
-    if (isFavorite) {
-      await _db
-          .into(_db.animeHomeTabTable)
-          .insert(
-            AnimeHomeTabTableCompanion.insert(
-              animeId: animeId,
-              homeTabId: defaultTab.id,
-            ),
-            mode: InsertMode.insertOrIgnore,
-          );
-    } else {
-      await (_db.delete(_db.animeHomeTabTable)..where(
-            (table) =>
-                table.animeId.equals(animeId) &
-                table.homeTabId.equals(defaultTab!.id),
-          ))
-          .go();
+    final named =
+        await (_db.select(_db.homeTabTable)
+              ..where((table) => table.name.lower().equals('default')))
+            .getSingleOrNull();
+    if (named != null) {
+      await (_db.update(_db.homeTabTable)
+            ..where((table) => table.id.equals(named.id)))
+          .write(const HomeTabTableCompanion(isDefault: Value(true)));
+      return named.copyWith(isDefault: true);
     }
+    final id = await _db
+        .into(_db.homeTabTable)
+        .insert(
+          HomeTabTableCompanion.insert(
+            name: 'Default',
+            sortOrder: const Value(0),
+            isDefault: const Value(true),
+          ),
+        );
+    return (_db.select(
+      _db.homeTabTable,
+    )..where((table) => table.id.equals(id))).getSingle();
   }
 
   Future<void> _validateCategoriesExist(List<int> uniqueCategoryIds) async {
