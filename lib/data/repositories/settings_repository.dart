@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' show ThemeMode;
 
 import '../../core/models/library_sort.dart';
+import '../../core/theme/app_font.dart';
+import '../../core/theme/app_palette.dart';
 import '../db/database.dart';
 import '../db/database_provider.dart';
 import '../services/app_settings.dart';
@@ -23,6 +25,9 @@ abstract final class SettingKeys {
   static const String useWindowsAccent = 'use_windows_accent';
   static const String playerVolume = 'volume';
   static const String playerMuted = 'player_muted';
+  static const String darkPalette = 'dark_palette';
+  static const String lightPalette = 'light_palette';
+  static const String appFont = 'app_font';
 }
 
 class SettingsRepository {
@@ -201,6 +206,33 @@ class SettingsRepository {
 
   Future<void> setUseWindowsAccent(bool enabled) {
     return setString(SettingKeys.useWindowsAccent, enabled ? '1' : '0');
+  }
+
+  /// Accent palette used by the dark theme.
+  Future<AppPalette> getDarkPalette() async {
+    return AppPalette.parse(await getString(SettingKeys.darkPalette));
+  }
+
+  Future<void> setDarkPalette(AppPalette palette) {
+    return setString(SettingKeys.darkPalette, palette.id);
+  }
+
+  /// Accent palette used by the light theme.
+  Future<AppPalette> getLightPalette() async {
+    return AppPalette.parse(await getString(SettingKeys.lightPalette));
+  }
+
+  Future<void> setLightPalette(AppPalette palette) {
+    return setString(SettingKeys.lightPalette, palette.id);
+  }
+
+  /// Font applied across the app; unknown values fall back to system.
+  Future<AppFont> getAppFont() async {
+    return AppFont.parse(await getString(SettingKeys.appFont));
+  }
+
+  Future<void> setAppFont(AppFont font) {
+    return setString(SettingKeys.appFont, font.id);
   }
 
   /// Player volume from 0 to 100, remembered between sessions.

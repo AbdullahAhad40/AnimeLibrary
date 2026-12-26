@@ -69,6 +69,23 @@ class AboutPage extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 16),
+              Card(
+                child: ListTile(
+                  key: const Key('about-licenses'),
+                  leading: const Icon(Icons.description_outlined),
+                  title: const Text('Open source licenses'),
+                  subtitle: const Text(
+                    'Licenses for bundled fonts and packages.',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => showLicensePage(
+                    context: context,
+                    applicationName: 'Anime Library',
+                    applicationVersion: version,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
               Text(
                 'A local-first Windows app for cataloging anime folders, '
                 'tracking episodes, and watching your videos.',

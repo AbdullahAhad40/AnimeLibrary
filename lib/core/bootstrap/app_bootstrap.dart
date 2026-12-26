@@ -7,6 +7,8 @@ import '../../data/repositories/settings_repository.dart';
 import '../models/library_sort.dart';
 import '../storage/storage_paths.dart';
 import '../storage/storage_paths_provider.dart';
+import '../theme/app_font.dart';
+import '../theme/app_palette.dart';
 
 /// Data prepared before the main navigation shell is shown.
 class AppBootstrap {
@@ -16,6 +18,9 @@ class AppBootstrap {
     required this.initialLibrarySort,
     this.initialUseWindowsAccent = false,
     this.initialCheckFoldersAtStartup = true,
+    this.initialLightPalette = AppPalette.defaultPalette,
+    this.initialDarkPalette = AppPalette.defaultPalette,
+    this.initialFont = AppFont.system,
   });
 
   final StoragePaths storagePaths;
@@ -27,6 +32,15 @@ class AppBootstrap {
 
   /// Whether anime folders are checked for availability at startup.
   final bool initialCheckFoldersAtStartup;
+
+  /// Accent palette selected for the light theme.
+  final AppPalette initialLightPalette;
+
+  /// Accent palette selected for the dark theme.
+  final AppPalette initialDarkPalette;
+
+  /// Font selected for app typography.
+  final AppFont initialFont;
 }
 
 /// Resolves storage, opens/migrates the database, and loads initial settings.
@@ -46,6 +60,9 @@ final appBootstrapProvider = FutureProvider<AppBootstrap>((ref) async {
       .getUseWindowsAccent();
   final initialCheckFoldersAtStartup = await settingsRepository
       .getCheckFoldersAtStartup();
+  final initialLightPalette = await settingsRepository.getLightPalette();
+  final initialDarkPalette = await settingsRepository.getDarkPalette();
+  final initialFont = await settingsRepository.getAppFont();
 
   return AppBootstrap(
     storagePaths: storagePaths,
@@ -53,5 +70,8 @@ final appBootstrapProvider = FutureProvider<AppBootstrap>((ref) async {
     initialLibrarySort: initialLibrarySort,
     initialUseWindowsAccent: initialUseWindowsAccent,
     initialCheckFoldersAtStartup: initialCheckFoldersAtStartup,
+    initialLightPalette: initialLightPalette,
+    initialDarkPalette: initialDarkPalette,
+    initialFont: initialFont,
   );
 });

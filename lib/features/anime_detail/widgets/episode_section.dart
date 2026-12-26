@@ -272,7 +272,6 @@ class _EpisodeSectionState extends ConsumerState<EpisodeSection> {
     final selectionActive = controller.selectionActive;
     final missing = row.isMissing;
     final inProgress = !row.isWatched && row.positionMs > 0 && !missing;
-    final badge = episodeBadgeLabel(row.episodeNumber);
     final title = episodeBaseName(row.fileName);
     final secondaryParts = <String>[
       if (controller.selectedGroupKey == null)
@@ -311,42 +310,18 @@ class _EpisodeSectionState extends ConsumerState<EpisodeSection> {
             ),
             child: Row(
               children: [
-                SizedBox(
-                  width: 44,
-                  child: selectionActive
-                      ? Icon(
-                          selected
-                              ? Icons.check_box_rounded
-                              : Icons.check_box_outline_blank_rounded,
-                          color: missing
-                              ? colorScheme.onSurfaceVariant.withValues(
-                                  alpha: 0.4,
-                                )
-                              : colorScheme.primary,
-                          semanticLabel: selected ? 'Selected' : 'Not selected',
-                        )
-                      : badge == null
-                      ? const SizedBox.shrink()
-                      : Container(
-                          key: Key('episode-badge-${row.id}'),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colorScheme.secondaryContainer,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            badge,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: colorScheme.onSecondaryContainer,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                ),
-                const SizedBox(width: 8),
+                if (selectionActive) ...[
+                  Icon(
+                    selected
+                        ? Icons.check_box_rounded
+                        : Icons.check_box_outline_blank_rounded,
+                    color: missing
+                        ? colorScheme.onSurfaceVariant.withValues(alpha: 0.4)
+                        : colorScheme.primary,
+                    semanticLabel: selected ? 'Selected' : 'Not selected',
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

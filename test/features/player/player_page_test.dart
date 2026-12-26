@@ -231,7 +231,7 @@ void main() {
     );
     expect(
       tester.widget<Text>(find.byKey(const Key('player-subtitle'))).data,
-      'Main · E02 – episode02.mp4',
+      'Main · 02 – episode02.mp4',
     );
     expect(
       tester.widget<Text>(find.byKey(const Key('player-resume-notice'))).data,

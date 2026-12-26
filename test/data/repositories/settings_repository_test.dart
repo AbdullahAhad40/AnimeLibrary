@@ -1,5 +1,8 @@
 import 'package:anime_library/core/models/library_sort.dart';
+import 'package:anime_library/core/theme/app_font.dart';
+import 'package:anime_library/core/theme/app_palette.dart';
 import 'package:anime_library/data/db/database.dart';
+import 'package:anime_library/data/repositories/repository_exceptions.dart';
 import 'package:anime_library/data/repositories/settings_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -125,5 +128,108 @@ void main() {
     await repository.setString(SettingKeys.librarySort, 'title');
     await repository.removeString(SettingKeys.librarySortDesc);
     expect(await repository.getLibrarySort(), LibrarySortOption.titleAsc);
+  });
+
+  test('persists dark and light palettes independently', () async {
+    expect(await repository.getDarkPalette(), AppPalette.defaultPalette);
+    expect(await repository.getLightPalette(), AppPalette.defaultPalette);
+
+    for (final palette in AppPalette.values) {
+      await repository.setDarkPalette(palette);
+      expect(await repository.getDarkPalette(), palette);
+      expect(
+        await repository.getString(SettingKeys.darkPalette),
+        palette.id,
+      );
+      expect(await repository.getLightPalette(), AppPalette.defaultPalette);
+    }
+    for (final palette in AppPalette.values) {
+      await repository.setLightPalette(palette);
+      expect(await repository.getLightPalette(), palette);
+      expect(
+        await repository.getString(SettingKeys.lightPalette),
+        palette.id,
+      );
+    }
+
+    await repository.setDarkPalette(AppPalette.rose);
+    await repository.setLightPalette(AppPalette.orange);
+    expect(await repository.getDarkPalette(), AppPalette.rose);
+    expect(await repository.getLightPalette(), AppPalette.orange);
+    final rows = await db.select(db.settingTable).get();
+    expect(
+      {for (final row in rows) row.key: row.value},
+      {
+        SettingKeys.darkPalette: 'rose',
+        SettingKeys.lightPalette: 'orange',
+      },
+    );
+
+    await repository.setString(SettingKeys.darkPalette, 'not-a-palette');
+    await repository.removeString(SettingKeys.lightPalette);
+    expect(await repository.getDarkPalette(), AppPalette.defaultPalette);
+    expect(await repository.getLightPalette(), AppPalette.defaultPalette);
+  });
+
+  test('persists the app font and falls back to system for invalid data', () async {
+    expect(await repository.getAppFont(), AppFont.system);
+
+    for (final font in AppFont.values) {
+      await repository.setAppFont(font);
+      expect(await repository.getAppFont(), font);
+      expect(await repository.getString(SettingKeys.appFont), font.id);
+    }
+
+    await repository.setDarkPalette(AppPalette.blue);
+    await repository.setLightPalette(AppPalette.green);
+    await repository.setAppFont(AppFont.inter);
+    expect(await repository.getDarkPalette(), AppPalette.blue);
+    expect(await repository.getLightPalette(), AppPalette.green);
+    expect(await repository.getAppFont(), AppFont.inter);
+    final keys = (await db.select(db.settingTable).get())
+        .map((row) => row.key)
+        .toSet();
+    expect(keys, {
+      SettingKeys.darkPalette,
+      SettingKeys.lightPalette,
+      SettingKeys.appFont,
+    });
+
+    await repository.setString(SettingKeys.appFont, 'missing-font');
+    expect(await repository.getAppFont(), AppFont.system);
+    await repository.removeString(SettingKeys.appFont);
+    expect(await repository.getAppFont(), AppFont.system);
+  });
+
+  test('wraps palette and font storage failures in PersistenceException', () async {
+    final brokenDb = createTestDatabase();
+    addTearDown(brokenDb.close);
+    await brokenDb.customStatement('DROP TABLE setting');
+    final failing = SettingsRepository(brokenDb);
+
+    await expectLater(
+      failing.setDarkPalette(AppPalette.red),
+      throwsA(isA<PersistenceException>()),
+    );
+    await expectLater(
+      failing.setLightPalette(AppPalette.red),
+      throwsA(isA<PersistenceException>()),
+    );
+    await expectLater(
+      failing.setAppFont(AppFont.inter),
+      throwsA(isA<PersistenceException>()),
+    );
+    await expectLater(
+      failing.getDarkPalette(),
+      throwsA(isA<PersistenceException>()),
+    );
+    await expectLater(
+      failing.getLightPalette(),
+      throwsA(isA<PersistenceException>()),
+    );
+    await expectLater(
+      failing.getAppFont(),
+      throwsA(isA<PersistenceException>()),
+    );
   });
 }

@@ -500,6 +500,123 @@ void main() {
     );
   });
 
+  test('rescan repairs a misparsed episode number in place and preserves '
+      'progress', () async {
+    final anime = await insertAnime(name: 'repair-misparsed-number');
+    const fileName = 'AnimePahe_Aldnoah_Zero_-_01_BD_1080p_FFF.mp4';
+    await sync(anime, [scannedFile(fileName, size: 100)]);
+    final original = (await episodes.getOrderedEpisodes(anime.id)).single;
+    final playedAt = DateTime.utc(2026, 2, 1, 12);
+    await setProgress(
+      original.id,
+      watched: true,
+      positionMs: 42000,
+      durationMs: 60000,
+      lastPlayedAt: playedAt,
+    );
+    await (db.update(
+      db.episodeTable,
+    )..where((table) => table.id.equals(original.id))).write(
+      const EpisodeTableCompanion(
+        episodeNumber: Value(1080),
+        sortIndex: Value(7),
+      ),
+    );
+    final animeBefore = (await animeRepository.getAnimeById(anime.id))!;
+
+    final outcome = await sync(anime, [
+      scannedFile(fileName, size: 100),
+    ], scannedAt: DateTime.utc(2026, 1, 3));
+
+    expect(outcome.applied, isTrue);
+    expect(outcome.added, 0);
+    expect(outcome.renamed, 0);
+    expect(outcome.markedMissing, 0);
+    final repaired = (await episodes.getOrderedEpisodes(anime.id)).single;
+    expect(repaired.id, original.id);
+    expect(repaired.episodeNumber, 1);
+    expect(repaired.sortIndex, 0);
+    expect(repaired.positionMs, 42000);
+    expect(repaired.isWatched, isTrue);
+    expect(repaired.durationMs, 60000);
+    expect(repaired.lastPlayedAt, playedAt);
+    final animeAfter = (await animeRepository.getAnimeById(anime.id))!;
+    expect(animeAfter.updatedAt, animeBefore.updatedAt);
+
+    final repeated = await sync(anime, [
+      scannedFile(fileName, size: 100),
+    ], scannedAt: DateTime.utc(2026, 1, 4));
+    expect(repeated.applied, isTrue);
+    expect(repeated.added, 0);
+    expect(repeated.renamed, 0);
+    expect(repeated.markedMissing, 0);
+    final afterRepeated = (await episodes.getOrderedEpisodes(anime.id)).single;
+    expect(afterRepeated.id, original.id);
+    expect(afterRepeated.episodeNumber, 1);
+    expect(afterRepeated.sortIndex, 0);
+    expect(afterRepeated.positionMs, 42000);
+    expect(afterRepeated.isWatched, isTrue);
+    expect(afterRepeated.durationMs, 60000);
+    expect(afterRepeated.lastPlayedAt, playedAt);
+    expect(await db.select(db.episodeTable).get(), hasLength(1));
+  });
+
+  test(
+    'rescan repairs group episode numbers and restores numeric ordering',
+    () async {
+      final anime = await insertAnime(name: 'repair-group-ordering');
+      final files = [
+        scannedFile('Show_01_1080p.mp4', size: 100),
+        scannedFile('Show_02_720p.mp4', size: 200),
+        scannedFile('Show_10_480p.mp4', size: 300),
+      ];
+      await sync(anime, files);
+      final original = await episodes.getOrderedEpisodes(anime.id);
+      final byName = {for (final row in original) row.fileName: row};
+      final first = byName['Show_01_1080p.mp4']!;
+      final second = byName['Show_02_720p.mp4']!;
+      final tenth = byName['Show_10_480p.mp4']!;
+      await (db.update(
+        db.episodeTable,
+      )..where((table) => table.id.equals(first.id))).write(
+        const EpisodeTableCompanion(
+          episodeNumber: Value(1080),
+          sortIndex: Value(2),
+        ),
+      );
+      await (db.update(
+        db.episodeTable,
+      )..where((table) => table.id.equals(second.id))).write(
+        const EpisodeTableCompanion(
+          episodeNumber: Value(720),
+          sortIndex: Value(1),
+        ),
+      );
+      await (db.update(
+        db.episodeTable,
+      )..where((table) => table.id.equals(tenth.id))).write(
+        const EpisodeTableCompanion(
+          episodeNumber: Value(480),
+          sortIndex: Value(0),
+        ),
+      );
+
+      final outcome = await sync(
+        anime,
+        files,
+        scannedAt: DateTime.utc(2026, 1, 3),
+      );
+      expect(outcome.applied, isTrue);
+      expect(outcome.added, 0);
+      expect(outcome.renamed, 0);
+      expect(outcome.markedMissing, 0);
+      final ordered = await episodes.getOrderedEpisodes(anime.id);
+      expect(ordered.map((row) => row.id), [first.id, second.id, tenth.id]);
+      expect(ordered.map((row) => row.episodeNumber), [1, 2, 10]);
+      expect(ordered.map((row) => row.sortIndex), [0, 1, 2]);
+    },
+  );
+
   test('rolls back the entire sync when persistence fails', () async {
     final anime = await insertAnime(name: 'rollback');
     addTearDown(() async {

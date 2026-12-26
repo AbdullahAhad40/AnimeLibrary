@@ -6,7 +6,9 @@ import 'core/bootstrap/app_bootstrap.dart';
 import 'core/router/app_router.dart';
 import 'core/storage/storage_paths.dart';
 import 'core/theme/app_theme.dart';
+import 'core/theme/font_controller.dart';
 import 'core/theme/theme_controller.dart';
+import 'core/theme/theme_palette_controller.dart';
 import 'core/theme/windows_accent_color.dart';
 import 'data/repositories/repository_exceptions.dart';
 import 'features/settings/app_settings_provider.dart';
@@ -30,6 +32,8 @@ class AnimeLibraryApp extends ConsumerWidget {
       ),
       data: (boot) {
         final themeMode = ref.watch(themeModeControllerProvider);
+        final palettes = ref.watch(themePaletteControllerProvider);
+        final font = ref.watch(appFontControllerProvider);
         final router = ref.watch(routerProvider);
         final settings = ref.watch(appSettingsProvider);
         final useWindowsAccent =
@@ -37,12 +41,21 @@ class AnimeLibraryApp extends ConsumerWidget {
         final accentColor = useWindowsAccent
             ? ref.watch(windowsAccentColorProvider)
             : null;
-        final seedColor = accentColor ?? AppTheme.seedColor;
+        final lightSeedColor = accentColor ?? palettes.light.seed;
+        final darkSeedColor = accentColor ?? palettes.dark.seed;
         return MaterialApp.router(
           title: 'Anime Library',
           debugShowCheckedModeBanner: false,
-          theme: AppTheme.light(seedColor: seedColor),
-          darkTheme: AppTheme.dark(seedColor: seedColor),
+          theme: AppTheme.light(
+            seedColor: lightSeedColor,
+            fontFamily: font.family,
+            fontFamilyFallback: font.fontFamilyFallback,
+          ),
+          darkTheme: AppTheme.dark(
+            seedColor: darkSeedColor,
+            fontFamily: font.family,
+            fontFamilyFallback: font.fontFamilyFallback,
+          ),
           themeMode: themeMode,
           routerConfig: router,
         );

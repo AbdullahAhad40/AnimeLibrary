@@ -10,6 +10,7 @@ import 'package:anime_library/data/services/thumbnail_storage_service.dart';
 import 'package:anime_library/features/anime_detail/anime_detail_page.dart';
 import 'package:anime_library/shared/selection/anime_selection.dart';
 import 'package:anime_library/shared/widgets/anime_poster_card.dart';
+import 'package:anime_library/shared/widgets/anime_selection_bar.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -33,8 +34,9 @@ Future<HomeBulkHarness> _pumpHome(
   AppDatabase? database,
   TestStorageFixture? fixture,
   List<Override> overrides = const [],
+  Size viewSize = const Size(2600, 1000),
 }) async {
-  tester.view.physicalSize = const Size(2600, 1000);
+  tester.view.physicalSize = viewSize;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
   final storage =
@@ -1607,6 +1609,140 @@ void main() {
       expect(memberships.containsKey(alpha.id), isFalse);
       expect(memberships[beta.id], containsAll([seasonal.id, archive.id]));
       expect(_cardTitles(tester), ['Beta Show']);
+    },
+  );
+
+  testWidgets(
+    'compact window uses icon buttons with tooltips and preserves Home actions',
+    (tester) async {
+      final harness = await _pumpHome(
+        tester,
+        viewSize: const Size(700, 1000),
+      );
+      final alpha = await _insertAnime(harness, 'Alpha Show', favorite: true);
+      await _insertAnime(harness, 'Gamma Show', favorite: true);
+      final seasonal = await harness.homeRepo.createCollection('Seasonal');
+      await harness.homeRepo.applyCollectionChanges(
+        animeIds: [alpha.id],
+        addCollectionIds: [seasonal.id],
+      );
+      await _settle(tester);
+
+      await _startSelection(tester);
+      expect(tester.takeException(), isNull);
+      final bar = find.byType(AnimeSelectionBar);
+      expect(bar, findsOneWidget);
+      expect(
+        find.descendant(
+          of: bar,
+          matching: find.byType(SingleChildScrollView),
+        ),
+        findsNothing,
+      );
+      expect(_selectionCount(tester), '0 selected');
+
+      const expected = <String, String>{
+        'home-add-to-collections-button': 'Add to collections',
+        'home-remove-from-home-button': 'Remove from Home',
+        'home-selection-clear': 'Done',
+        'home-select-all-button': 'Select All',
+        'home-clear-selection-button': 'Clear Selection',
+        'home-favourite-selected-button': 'Favourite selected',
+        'home-unfavourite-selected-button': 'Unfavourite selected',
+        'home-delete-selected-button': 'Delete from Library',
+      };
+      for (final entry in expected.entries) {
+        final finder = find.byKey(Key(entry.key));
+        expect(finder, findsOneWidget, reason: 'missing ${entry.key}');
+        final button = tester.widget<IconButton>(finder);
+        expect(button.tooltip, entry.value);
+        expect(
+          find.descendant(of: bar, matching: find.text(entry.value)),
+          findsNothing,
+        );
+        final rect = tester.getRect(finder);
+        expect(rect.left, greaterThanOrEqualTo(0));
+        expect(rect.right, lessThanOrEqualTo(700));
+        expect(rect.bottom, lessThanOrEqualTo(1000));
+        expect(rect.width, greaterThanOrEqualTo(40));
+        expect(rect.height, greaterThanOrEqualTo(40));
+      }
+
+      // Disabled states are preserved in the compact bar.
+      expect(
+        tester
+            .widget<IconButton>(
+              find.byKey(const Key('home-remove-from-home-button')),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<IconButton>(
+              find.byKey(const Key('home-clear-selection-button')),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<IconButton>(
+              find.byKey(const Key('home-select-all-button')),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      expect(
+        tester
+            .widget<IconButton>(find.byKey(const Key('home-selection-clear')))
+            .onPressed,
+        isNotNull,
+      );
+
+      // Compact callbacks still drive selection.
+      await _tapKey(tester, const Key('home-select-all-button'));
+      expect(_selectionCount(tester), '2 selected');
+      final removeHome = find.byKey(const Key('home-remove-from-home-button'));
+      expect(tester.widget<IconButton>(removeHome).onPressed, isNotNull);
+      expect(
+        tester.widget<IconButton>(removeHome).color,
+        Theme.of(tester.element(removeHome)).colorScheme.error,
+      );
+      await _tapKey(tester, const Key('home-clear-selection-button'));
+      expect(_selectionCount(tester), '0 selected');
+      await _tapKey(tester, const Key('home-selection-clear'));
+      expect(find.byKey(const Key('home-selection-count')), findsNothing);
+
+      // Custom collections keep their distinct remove action in compact mode.
+      await _selectTab(tester, ValueKey('home-collection-tab-${seasonal.id}'));
+      await _startSelection(tester);
+      expect(
+        find.byKey(const Key('home-remove-from-collection-button')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('home-remove-from-home-button')),
+        findsNothing,
+      );
+      final removeCollection = find.byKey(
+        const Key('home-remove-from-collection-button'),
+      );
+      expect(
+        tester.widget<IconButton>(removeCollection).tooltip,
+        'Remove from this collection',
+      );
+      expect(tester.widget<IconButton>(removeCollection).onPressed, isNull);
+
+      await _tapCard(tester, alpha.id);
+      expect(_selectionCount(tester), '1 selected');
+      expect(
+        tester.widget<IconButton>(removeCollection).onPressed,
+        isNotNull,
+      );
+      expect(tester.widget<IconButton>(removeCollection).color, isNull);
+      await _tapKey(tester, const Key('home-selection-clear'));
+      expect(find.byKey(const Key('home-selection-count')), findsNothing);
     },
   );
 }

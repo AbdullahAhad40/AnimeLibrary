@@ -53,15 +53,16 @@ String formatEpisodeNumber(double number) {
   return text.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
 }
 
-/// Short badge such as `E01` or `E7.5`; `null` when no number was parsed.
+/// Short badge such as `01`, `100`, or `2.5`; `null` when no number was
+/// parsed.
 String? episodeBadgeLabel(double? number) {
   if (number == null) {
     return null;
   }
   if (number == number.roundToDouble()) {
-    return 'E${number.toStringAsFixed(0).padLeft(2, '0')}';
+    return number.toStringAsFixed(0).padLeft(2, '0');
   }
-  return 'E${formatEpisodeNumber(number)}';
+  return formatEpisodeNumber(number);
 }
 
 /// Formats milliseconds as `mm:ss` or `h:mm:ss`.

@@ -11,6 +11,7 @@ import 'package:anime_library/data/services/thumbnail_storage_service.dart';
 import 'package:anime_library/features/anime_detail/anime_detail_page.dart';
 import 'package:anime_library/shared/selection/anime_selection.dart';
 import 'package:anime_library/shared/widgets/anime_poster_card.dart';
+import 'package:anime_library/shared/widgets/anime_selection_bar.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -37,8 +38,9 @@ Future<LibraryBulkHarness> _pumpLibrary(
   AppDatabase? database,
   TestStorageFixture? fixture,
   List<Override> overrides = const [],
+  Size viewSize = const Size(2200, 1100),
 }) async {
-  tester.view.physicalSize = const Size(2200, 1100);
+  tester.view.physicalSize = viewSize;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
   final storage =
@@ -1010,6 +1012,108 @@ void main() {
         isFalse,
       );
       expect(find.byKey(ValueKey('anime-card-${beta.id}')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'compact window uses icon buttons with tooltips and keeps Library actions',
+    (tester) async {
+      final harness = await _pumpLibrary(
+        tester,
+        viewSize: const Size(700, 1000),
+      );
+      final alpha = await _insertAnime(harness, 'Alpha Show', favorite: true);
+      await _insertAnime(harness, 'Beta Show');
+      await _settle(tester);
+
+      await _startSelection(tester);
+      expect(tester.takeException(), isNull);
+      final bar = find.byType(AnimeSelectionBar);
+      expect(bar, findsOneWidget);
+      expect(
+        find.descendant(
+          of: bar,
+          matching: find.byType(SingleChildScrollView),
+        ),
+        findsNothing,
+      );
+      expect(_selectionCount(tester), '0 selected');
+
+      const expected = <String, String>{
+        'library-select-all-button': 'Select All',
+        'library-clear-selection-button': 'Clear Selection',
+        'library-favourite-selected-button': 'Favourite selected',
+        'library-unfavourite-selected-button': 'Unfavourite selected',
+        'library-delete-selected-button': 'Delete selected',
+        'library-selection-done': 'Done',
+      };
+      for (final entry in expected.entries) {
+        final finder = find.byKey(Key(entry.key));
+        expect(finder, findsOneWidget, reason: 'missing ${entry.key}');
+        final button = tester.widget<IconButton>(finder);
+        expect(button.tooltip, entry.value);
+        expect(
+          find.descendant(of: bar, matching: find.text(entry.value)),
+          findsNothing,
+        );
+        final rect = tester.getRect(finder);
+        expect(rect.left, greaterThanOrEqualTo(0));
+        expect(rect.right, lessThanOrEqualTo(700));
+        expect(rect.bottom, lessThanOrEqualTo(1000));
+        expect(rect.width, greaterThanOrEqualTo(40));
+        expect(rect.height, greaterThanOrEqualTo(40));
+      }
+
+      expect(
+        tester
+            .widget<IconButton>(
+              find.byKey(const Key('library-clear-selection-button')),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<IconButton>(
+              find.byKey(const Key('library-delete-selected-button')),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<IconButton>(
+              find.byKey(const Key('library-select-all-button')),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      expect(
+        tester
+            .widget<IconButton>(find.byKey(const Key('library-selection-done')))
+            .onPressed,
+        isNotNull,
+      );
+
+      await _tapKey(tester, const Key('library-select-all-button'));
+      expect(_selectionCount(tester), '2 selected');
+      final deleteSelected = find.byKey(
+        const Key('library-delete-selected-button'),
+      );
+      expect(tester.widget<IconButton>(deleteSelected).onPressed, isNotNull);
+      expect(
+        tester.widget<IconButton>(deleteSelected).color,
+        Theme.of(tester.element(deleteSelected)).colorScheme.error,
+      );
+      await _tapKey(tester, const Key('library-clear-selection-button'));
+      expect(_selectionCount(tester), '0 selected');
+
+      await _tapCard(tester, alpha.id);
+      expect(_selectionCount(tester), '1 selected');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('library-selection-count')), findsNothing);
+      expect(find.byKey(const Key('library-select-button')), findsOneWidget);
     },
   );
 }

@@ -1,8 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/theme/app_font.dart';
 import '../../core/theme/app_layout.dart';
+import '../../core/theme/app_palette.dart';
+import '../../core/theme/font_controller.dart';
 import '../../core/theme/theme_controller.dart';
+import '../../core/theme/theme_palette_controller.dart';
+import '../../core/theme/windows_accent_color.dart';
 import '../../data/repositories/repository_exceptions.dart';
 import '../../data/repositories/settings_repository.dart';
 import '../../data/services/app_settings.dart';
@@ -50,8 +55,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final themeMode = ref.watch(themeModeControllerProvider);
+    final paletteSelection = ref.watch(themePaletteControllerProvider);
+    final appFont = ref.watch(appFontControllerProvider);
     final settings =
         ref.watch(appSettingsProvider).value ?? const AppSettings();
+    final accentColor = settings.useWindowsAccent
+        ? ref.watch(windowsAccentColorProvider)
+        : null;
+    final accentOverrides = settings.useWindowsAccent && accentColor != null;
     final scanState = ref.watch(libraryScanControllerProvider);
     final theme = Theme.of(context);
     final textTheme = theme.textTheme;
@@ -109,6 +120,111 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                             showSelectedIcon: false,
                             onSelectionChanged: (selection) =>
                                 _setThemeMode(selection.first),
+                          ),
+                          const SizedBox(height: 20),
+                          Text('Accent palette', style: textTheme.titleSmall),
+                          const SizedBox(height: 4),
+                          Text(
+                            accentOverrides
+                                ? 'Windows accent color overrides palette '
+                                      'selections while enabled.'
+                                : 'Choose separate accent palettes for the '
+                                      'dark and light themes.',
+                            key: const Key('setting-palette-helper'),
+                            style: mutedStyle,
+                          ),
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<AppPalette>(
+                            key: const Key('setting-dark-palette'),
+                            initialValue: paletteSelection.dark,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Dark palette',
+                              border: OutlineInputBorder(),
+                            ),
+                            items: [
+                              for (final palette in AppPalette.values)
+                                DropdownMenuItem<AppPalette>(
+                                  value: palette,
+                                  child: _PaletteOption(
+                                    palette: palette,
+                                    outlineColor: colorScheme.outlineVariant,
+                                  ),
+                                ),
+                            ],
+                            onChanged: accentOverrides
+                                ? null
+                                : (value) {
+                                    if (value != null) {
+                                      _setDarkPalette(value);
+                                    }
+                                  },
+                          ),
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<AppPalette>(
+                            key: const Key('setting-light-palette'),
+                            initialValue: paletteSelection.light,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Light palette',
+                              border: OutlineInputBorder(),
+                            ),
+                            items: [
+                              for (final palette in AppPalette.values)
+                                DropdownMenuItem<AppPalette>(
+                                  value: palette,
+                                  child: _PaletteOption(
+                                    palette: palette,
+                                    outlineColor: colorScheme.outlineVariant,
+                                  ),
+                                ),
+                            ],
+                            onChanged: accentOverrides
+                                ? null
+                                : (value) {
+                                    if (value != null) {
+                                      _setLightPalette(value);
+                                    }
+                                  },
+                          ),
+                          const SizedBox(height: 20),
+                          Text('Font', style: textTheme.titleSmall),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Choose the typeface used across Anime Library.',
+                            style: mutedStyle,
+                          ),
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<AppFont>(
+                            key: const Key('setting-font-family'),
+                            initialValue: appFont,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Font',
+                              border: OutlineInputBorder(),
+                            ),
+                            items: [
+                              for (final font in AppFont.values)
+                                DropdownMenuItem<AppFont>(
+                                  value: font,
+                                  child: Text(font.label),
+                                ),
+                            ],
+                            onChanged: (value) {
+                              if (value != null) {
+                                _setFont(value);
+                              }
+                            },
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            'The quick brown fox jumps over the lazy dog. '
+                            '0123456789',
+                            key: const Key('setting-font-preview'),
+                            style: TextStyle(
+                              fontFamily: appFont.family,
+                              fontFamilyFallback: appFont.fontFamilyFallback,
+                            ),
                           ),
                         ],
                       ),
@@ -401,5 +517,75 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ),
         );
     }
+  }
+
+  Future<void> _setDarkPalette(AppPalette palette) {
+    return _saveAppearance(
+      () => ref
+          .read(themePaletteControllerProvider.notifier)
+          .setDarkPalette(palette),
+      fallbackMessage: 'Could not save the palette selection. Please try again.',
+    );
+  }
+
+  Future<void> _setLightPalette(AppPalette palette) {
+    return _saveAppearance(
+      () => ref
+          .read(themePaletteControllerProvider.notifier)
+          .setLightPalette(palette),
+      fallbackMessage: 'Could not save the palette selection. Please try again.',
+    );
+  }
+
+  Future<void> _setFont(AppFont font) {
+    return _saveAppearance(
+      () => ref.read(appFontControllerProvider.notifier).setFont(font),
+      fallbackMessage: 'Could not save the font selection. Please try again.',
+    );
+  }
+
+  Future<void> _saveAppearance(
+    Future<void> Function() save, {
+    required String fallbackMessage,
+  }) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await save();
+    } on RepositoryException catch (error) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(error.message)));
+    } catch (_) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(fallbackMessage)));
+    }
+  }
+}
+
+class _PaletteOption extends StatelessWidget {
+  const _PaletteOption({required this.palette, required this.outlineColor});
+
+  final AppPalette palette;
+  final Color outlineColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 16,
+          height: 16,
+          decoration: BoxDecoration(
+            color: palette.seed,
+            shape: BoxShape.circle,
+            border: Border.all(color: outlineColor),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(palette.label),
+      ],
+    );
   }
 }

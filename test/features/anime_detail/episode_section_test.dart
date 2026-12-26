@@ -88,7 +88,7 @@ Future<List<EpisodeRecord>> orderedEpisodes(AppDatabase db, int animeId) async {
 
 void main() {
   testWidgets(
-    'shows counts, primary action, natural order, badges, resume and missing',
+    'shows counts, primary action, natural order, resume and missing without badges',
     (tester) async {
       await setView(tester);
       final db = createTestDatabase();
@@ -132,7 +132,25 @@ void main() {
         'Continue · Main · Episode 2',
       );
       expect(find.byKey(Key('episode-row-${rows[0].id}')), findsOneWidget);
-      expect(find.byKey(Key('episode-badge-${rows[0].id}')), findsOneWidget);
+      for (final row in rows) {
+        expect(find.byKey(Key('episode-badge-${row.id}')), findsNothing);
+      }
+      expect(find.text('E01'), findsNothing);
+      expect(find.text('E02'), findsNothing);
+      expect(find.text('E10'), findsNothing);
+
+      // Filenames render correctly and start at the card border and padding
+      // without a reserved leading badge slot.
+      final firstRow = find.byKey(Key('episode-row-${rows[0].id}'));
+      final firstTitle = find.descendant(
+        of: firstRow,
+        matching: find.text('episode01'),
+      );
+      expect(firstTitle, findsOneWidget);
+      expect(
+        tester.getTopLeft(firstTitle).dx - tester.getTopLeft(firstRow).dx,
+        closeTo(11, 0.5),
+      );
       expect(find.byKey(Key('episode-progress-${rows[1].id}')), findsOneWidget);
       expect(
         tester
@@ -164,6 +182,46 @@ void main() {
       expect(secondY, lessThan(thirdY));
     },
   );
+
+  testWidgets('renders resolution-like filenames without any badge', (
+    tester,
+  ) async {
+    await setView(tester);
+    final db = createTestDatabase();
+    const baseName = 'AnimePahe_Aldnoah_Zero_-_01_BD_1080p_FFF';
+    final anime = await seedAnime(db, [file('$baseName.mp4')]);
+    final rows = await orderedEpisodes(db, anime.id);
+
+    await pumpTestApp(tester, database: db);
+    await openDetail(tester, anime.id);
+
+    final rowFinder = find.byKey(Key('episode-row-${rows.single.id}'));
+    expect(rowFinder, findsOneWidget);
+    expect(find.byKey(Key('episode-badge-${rows.single.id}')), findsNothing);
+    expect(find.text('1080'), findsNothing);
+    expect(find.text('1080p'), findsNothing);
+
+    final rowTexts = tester
+        .widgetList<Text>(
+          find.descendant(of: rowFinder, matching: find.byType(Text)),
+        )
+        .map((text) => text.data)
+        .whereType<String>()
+        .toList();
+    expect(rowTexts, contains(baseName));
+    expect(rowTexts, isNot(contains('1080')));
+    expect(rowTexts, isNot(contains('1080p')));
+    expect(rowTexts, isNot(contains('01')));
+
+    final titleFinder = find.descendant(
+      of: rowFinder,
+      matching: find.text(baseName),
+    );
+    expect(
+      tester.getTopLeft(titleFinder).dx - tester.getTopLeft(rowFinder).dx,
+      closeTo(11, 0.5),
+    );
+  });
 
   testWidgets('toggles a single episode watched from the row', (tester) async {
     await setView(tester);
@@ -235,6 +293,8 @@ void main() {
 
       await longPressKey(tester, Key('episode-row-${rows[0].id}'));
       expect(find.byKey(const Key('episode-selection-count')), findsOneWidget);
+      expect(find.byKey(Key('episode-badge-${rows[0].id}')), findsNothing);
+      expect(find.byIcon(Icons.check_box_rounded), findsOneWidget);
       expect(
         tester
             .widget<Text>(find.byKey(const Key('episode-selection-count')))

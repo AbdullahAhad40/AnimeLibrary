@@ -70,6 +70,38 @@ void main() {
       expect(parseEpisodeNumber('Show - 05.5'), 5.5);
     });
 
+    test('removes underscore-delimited audio and video metadata', () {
+      expect(parseEpisodeNumber('Show_01_480p'), 1);
+      expect(parseEpisodeNumber('Show_01_720p'), 1);
+      expect(parseEpisodeNumber('Show_01_1080p'), 1);
+      expect(parseEpisodeNumber('Show_01_2160p'), 1);
+      expect(parseEpisodeNumber('Show_01_4K'), 1);
+      expect(parseEpisodeNumber('Show_01_BD_1080p_x265_10bit_AAC_FFF'), 1);
+      expect(parseEpisodeNumber('Show_01_x264_720p_10bit'), 1);
+      expect(parseEpisodeNumber('Show_2.5_1080p'), 2.5);
+      expect(parseEpisodeNumber('Show_1080p'), isNull);
+      expect(parseEpisodeNumber('Show_1080p_x264'), isNull);
+      expect(parseEpisodeNumber('Show_4K'), isNull);
+    });
+
+    test('parses underscore-delimited markers and separators', () {
+      expect(parseEpisodeNumber('AnimePahe_Aldnoah_Zero_-_01_BD_1080p_FFF'), 1);
+      expect(
+        parseEpisodeNumber('AnimePahe_Tsugumomo_-_01_720p_HorribleSubs'),
+        1,
+      );
+      expect(
+        parseEpisodeNumber('AnimePahe_Buddy_Complex_-_01_BD_720p_SallySubs'),
+        1,
+      );
+      expect(parseEpisodeNumber('Show_01_1080p'), 1);
+      expect(parseEpisodeNumber('Show_E09_1080p'), 9);
+      expect(parseEpisodeNumber('Show.E09_1080p'), 9);
+      expect(parseEpisodeNumber('Show_EP_12_1080p'), 12);
+      expect(parseEpisodeNumber('Show - 12v2_1080p'), 12);
+      expect(parseEpisodeNumber('Show - 05.5v2_1080p'), 5.5);
+    });
+
     test('parses bracketed numbers after noise removal', () {
       expect(parseEpisodeNumber('Show [05] [1080p]'), 5);
       expect(parseEpisodeNumber('Show [07]'), 7);

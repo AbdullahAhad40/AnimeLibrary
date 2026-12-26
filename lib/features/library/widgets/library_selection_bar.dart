@@ -27,7 +27,6 @@ class LibrarySelectionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     final hasSelection = selectedCount > 0;
     final hasVisible = visibleCount > 0;
 
@@ -35,36 +34,53 @@ class LibrarySelectionBar extends StatelessWidget {
       countKey: const Key('library-selection-count'),
       selectedCount: selectedCount,
       actions: [
-        FilledButton.tonal(
+        AnimeSelectionAction(
           key: const Key('library-select-all-button'),
-          onPressed: hasVisible ? onSelectAll : null,
-          child: const Text('Select All'),
+          label: 'Select All',
+          icon: Icons.select_all_rounded,
+          onPressed: onSelectAll,
+          isEnabled: hasVisible,
+          emphasis: AnimeSelectionActionEmphasis.tonal,
         ),
-        OutlinedButton(
+        AnimeSelectionAction(
           key: const Key('library-clear-selection-button'),
-          onPressed: hasSelection ? onClearSelection : null,
-          child: const Text('Clear Selection'),
+          label: 'Clear Selection',
+          icon: Icons.deselect_rounded,
+          onPressed: onClearSelection,
+          isEnabled: hasSelection,
+          emphasis: AnimeSelectionActionEmphasis.outlined,
         ),
-        OutlinedButton(
+        AnimeSelectionAction(
           key: const Key('library-favourite-selected-button'),
-          onPressed: hasSelection ? onFavouriteSelected : null,
-          child: const Text('Favourite selected'),
+          label: 'Favourite selected',
+          icon: Icons.favorite_rounded,
+          onPressed: onFavouriteSelected,
+          isEnabled: hasSelection,
+          emphasis: AnimeSelectionActionEmphasis.outlined,
         ),
-        OutlinedButton(
+        AnimeSelectionAction(
           key: const Key('library-unfavourite-selected-button'),
-          onPressed: hasSelection ? onUnfavouriteSelected : null,
-          child: const Text('Unfavourite selected'),
+          label: 'Unfavourite selected',
+          icon: Icons.favorite_border_rounded,
+          onPressed: onUnfavouriteSelected,
+          isEnabled: hasSelection,
+          emphasis: AnimeSelectionActionEmphasis.outlined,
         ),
-        OutlinedButton(
+        AnimeSelectionAction(
           key: const Key('library-delete-selected-button'),
-          onPressed: hasSelection ? onDeleteSelected : null,
-          style: OutlinedButton.styleFrom(foregroundColor: colorScheme.error),
-          child: const Text('Delete selected'),
+          label: 'Delete selected',
+          icon: Icons.delete_outline_rounded,
+          onPressed: onDeleteSelected,
+          isEnabled: hasSelection,
+          emphasis: AnimeSelectionActionEmphasis.outlined,
+          tone: AnimeSelectionActionTone.destructive,
         ),
-        TextButton(
+        AnimeSelectionAction(
           key: const Key('library-selection-done'),
+          label: 'Done',
+          icon: Icons.done_rounded,
           onPressed: onDone,
-          child: const Text('Done'),
+          emphasis: AnimeSelectionActionEmphasis.text,
         ),
       ],
     );

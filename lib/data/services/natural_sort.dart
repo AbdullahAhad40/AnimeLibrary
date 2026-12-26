@@ -110,14 +110,25 @@ String episodeBaseName(String fileName) {
   return fileName.substring(0, fileName.length - extension.length);
 }
 
+// Treat underscores as token separators too, unlike regex word boundaries.
+const String _tokenBoundaryStart = r'(?<![A-Za-z0-9])';
+const String _tokenBoundaryEnd = r'(?![A-Za-z0-9])';
+
 // Tokens that describe video encoding rather than the episode number.
 final List<RegExp> _noisePatterns = <RegExp>[
-  RegExp(r'\b(?:480p|720p|1080p|2160p|4k)\b', caseSensitive: false),
   RegExp(
-    r'\b(?:x264|x265|h\.?264|h\.?265|hevc|av1|10bit)\b',
+    '$_tokenBoundaryStart(?:480p|720p|1080p|2160p|4k)$_tokenBoundaryEnd',
     caseSensitive: false,
   ),
-  RegExp(r'\b(?:aac|flac|dts)\b', caseSensitive: false),
+  RegExp(
+    '$_tokenBoundaryStart(?:x264|x265|h\\.?264|h\\.?265|hevc|av1|10bit)'
+    '$_tokenBoundaryEnd',
+    caseSensitive: false,
+  ),
+  RegExp(
+    '$_tokenBoundaryStart(?:aac|flac|dts)$_tokenBoundaryEnd',
+    caseSensitive: false,
+  ),
   RegExp(r'\[[0-9A-Fa-f]{6,12}\]'),
   RegExp(r'\((?:19|20)\d{2}\)'),
 ];
@@ -127,11 +138,12 @@ final RegExp _seasonEpisodePattern = RegExp(
   caseSensitive: false,
 );
 final RegExp _episodeMarkerPattern = RegExp(
-  r'\bE(?:P)?\.?\s?(\d{1,4}(?:\.\d+)?)\b',
+  '${_tokenBoundaryStart}E(?:P)?[._\\s]*(\\d{1,4}(?:\\.\\d+)?)'
+  '$_tokenBoundaryEnd',
   caseSensitive: false,
 );
 final RegExp _dashNumberPattern = RegExp(
-  r'\s-\s(\d{1,4}(?:\.\d+)?)(?:v\d)?\b',
+  '[\\s_]+-[\\s_]+(\\d{1,4}(?:\\.\\d+)?)(?:v\\d)?$_tokenBoundaryEnd',
   caseSensitive: false,
 );
 final RegExp _bracketNumberPattern = RegExp(r'\[(\d{1,4})\]');

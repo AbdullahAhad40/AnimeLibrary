@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'amoled.dart';
+import 'app_palette.dart';
 import 'app_theme_extensions.dart';
 import 'porcelain.dart';
 
@@ -10,11 +11,15 @@ abstract final class AppTheme {
   static const Color seedColor = Color(0xFF00BCD4);
 
   /// Warm porcelain light theme.
-  static ThemeData light({Color seedColor = AppTheme.seedColor}) {
-    final base = ColorScheme.fromSeed(
-      seedColor: seedColor,
-      brightness: Brightness.light,
-    );
+  ///
+  /// [fontFamily] and [fontFamilyFallback] stay `null` for the system default
+  /// font, matching the platform typography.
+  static ThemeData light({
+    Color seedColor = AppTheme.seedColor,
+    String? fontFamily,
+    List<String>? fontFamilyFallback,
+  }) {
+    final base = _baseScheme(seedColor, Brightness.light);
     final scheme = base.copyWith(
       surface: PorcelainColors.surface,
       surfaceContainerLowest: PorcelainColors.surfaceContainerLowest,
@@ -27,15 +32,18 @@ abstract final class AppTheme {
     return _buildTheme(
       colorScheme: scheme,
       warningColors: AppWarningColors.light,
+      fontFamily: fontFamily,
+      fontFamilyFallback: fontFamilyFallback,
     );
   }
 
   /// AMOLED black dark theme.
-  static ThemeData dark({Color seedColor = AppTheme.seedColor}) {
-    final base = ColorScheme.fromSeed(
-      seedColor: seedColor,
-      brightness: Brightness.dark,
-    );
+  static ThemeData dark({
+    Color seedColor = AppTheme.seedColor,
+    String? fontFamily,
+    List<String>? fontFamilyFallback,
+  }) {
+    final base = _baseScheme(seedColor, Brightness.dark);
     final scheme = base.copyWith(
       surface: AmoledColors.surface,
       surfaceContainerLowest: AmoledColors.surfaceContainerLowest,
@@ -49,16 +57,40 @@ abstract final class AppTheme {
     return _buildTheme(
       colorScheme: scheme,
       warningColors: AppWarningColors.dark,
+      fontFamily: fontFamily,
+      fontFamilyFallback: fontFamilyFallback,
+    );
+  }
+
+  /// Builds the seed-derived scheme for the requested brightness.
+  ///
+  /// A pure white seed is achromatic, so Material's default tonal-spot
+  /// generator resolves an arbitrary hue and produces a cyan-like scheme.
+  /// The White palette therefore uses Material's monochrome variant, keeping
+  /// a neutral white accent in dark mode and neutral tones in light mode.
+  /// Every other seed keeps the default tonal-spot behavior.
+  static ColorScheme _baseScheme(Color seedColor, Brightness brightness) {
+    final variant = seedColor.toARGB32() == AppPalette.white.seed.toARGB32()
+        ? DynamicSchemeVariant.monochrome
+        : DynamicSchemeVariant.tonalSpot;
+    return ColorScheme.fromSeed(
+      seedColor: seedColor,
+      brightness: brightness,
+      dynamicSchemeVariant: variant,
     );
   }
 
   static ThemeData _buildTheme({
     required ColorScheme colorScheme,
     required AppWarningColors warningColors,
+    String? fontFamily,
+    List<String>? fontFamilyFallback,
   }) {
     return ThemeData(
       useMaterial3: true,
       colorScheme: colorScheme,
+      fontFamily: fontFamily,
+      fontFamilyFallback: fontFamilyFallback,
       scaffoldBackgroundColor: colorScheme.surface,
       cardTheme: CardThemeData(
         color: colorScheme.surfaceContainerLow,

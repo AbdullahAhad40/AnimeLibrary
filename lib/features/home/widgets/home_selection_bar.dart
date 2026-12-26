@@ -39,7 +39,6 @@ class HomeSelectionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     final hasSelection = selectedCount > 0;
     final hasVisible = visibleCount > 0;
 
@@ -47,57 +46,80 @@ class HomeSelectionBar extends StatelessWidget {
       countKey: const Key('home-selection-count'),
       selectedCount: selectedCount,
       actions: [
-        FilledButton.tonalIcon(
+        AnimeSelectionAction(
           key: const Key('home-add-to-collections-button'),
-          onPressed: hasSelection ? onAddToCollections : null,
-          icon: const Icon(Icons.playlist_add_rounded, size: 18),
-          label: const Text('Add to collections'),
+          label: 'Add to collections',
+          icon: Icons.playlist_add_rounded,
+          onPressed: onAddToCollections,
+          isEnabled: hasSelection,
+          emphasis: AnimeSelectionActionEmphasis.tonal,
         ),
         if (isDefaultCollection)
-          OutlinedButton.icon(
+          AnimeSelectionAction(
             key: const Key('home-remove-from-home-button'),
-            onPressed: hasSelection ? onRemoveFromHome : null,
-            style: OutlinedButton.styleFrom(foregroundColor: colorScheme.error),
-            icon: const Icon(Icons.remove_circle_outline, size: 18),
-            label: const Text('Remove from Home'),
+            label: 'Remove from Home',
+            icon: Icons.remove_circle_outline,
+            onPressed: onRemoveFromHome,
+            isEnabled: hasSelection,
+            emphasis: AnimeSelectionActionEmphasis.outlined,
+            tone: AnimeSelectionActionTone.destructive,
           )
         else
-          OutlinedButton.icon(
+          AnimeSelectionAction(
             key: const Key('home-remove-from-collection-button'),
-            onPressed: hasSelection ? onRemoveFromCollection : null,
-            icon: const Icon(Icons.remove_circle_outline, size: 18),
-            label: const Text('Remove from this collection'),
+            label: 'Remove from this collection',
+            icon: Icons.remove_circle_outline,
+            onPressed: onRemoveFromCollection,
+            isEnabled: hasSelection,
+            emphasis: AnimeSelectionActionEmphasis.outlined,
           ),
-        TextButton(
+        AnimeSelectionAction(
           key: const Key('home-selection-clear'),
+          label: 'Done',
+          icon: Icons.done_rounded,
           onPressed: onClear,
-          child: const Text('Done'),
+          emphasis: AnimeSelectionActionEmphasis.text,
         ),
-        FilledButton.tonal(
+        AnimeSelectionAction(
           key: const Key('home-select-all-button'),
-          onPressed: hasVisible ? onSelectAll : null,
-          child: const Text('Select All'),
+          label: 'Select All',
+          icon: Icons.select_all_rounded,
+          onPressed: onSelectAll,
+          isEnabled: hasVisible,
+          emphasis: AnimeSelectionActionEmphasis.tonal,
         ),
-        OutlinedButton(
+        AnimeSelectionAction(
           key: const Key('home-clear-selection-button'),
-          onPressed: hasSelection ? onClearSelection : null,
-          child: const Text('Clear Selection'),
+          label: 'Clear Selection',
+          icon: Icons.deselect_rounded,
+          onPressed: onClearSelection,
+          isEnabled: hasSelection,
+          emphasis: AnimeSelectionActionEmphasis.outlined,
         ),
-        OutlinedButton(
+        AnimeSelectionAction(
           key: const Key('home-favourite-selected-button'),
-          onPressed: hasSelection ? onFavouriteSelected : null,
-          child: const Text('Favourite selected'),
+          label: 'Favourite selected',
+          icon: Icons.favorite_rounded,
+          onPressed: onFavouriteSelected,
+          isEnabled: hasSelection,
+          emphasis: AnimeSelectionActionEmphasis.outlined,
         ),
-        OutlinedButton(
+        AnimeSelectionAction(
           key: const Key('home-unfavourite-selected-button'),
-          onPressed: hasSelection ? onUnfavouriteSelected : null,
-          child: const Text('Unfavourite selected'),
+          label: 'Unfavourite selected',
+          icon: Icons.favorite_border_rounded,
+          onPressed: onUnfavouriteSelected,
+          isEnabled: hasSelection,
+          emphasis: AnimeSelectionActionEmphasis.outlined,
         ),
-        OutlinedButton(
+        AnimeSelectionAction(
           key: const Key('home-delete-selected-button'),
-          onPressed: hasSelection ? onDeleteSelected : null,
-          style: OutlinedButton.styleFrom(foregroundColor: colorScheme.error),
-          child: const Text('Delete from Library'),
+          label: 'Delete from Library',
+          icon: Icons.delete_outline_rounded,
+          onPressed: onDeleteSelected,
+          isEnabled: hasSelection,
+          emphasis: AnimeSelectionActionEmphasis.outlined,
+          tone: AnimeSelectionActionTone.destructive,
         ),
       ],
     );

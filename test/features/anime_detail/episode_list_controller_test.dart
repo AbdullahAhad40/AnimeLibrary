@@ -60,9 +60,15 @@ void main() {
     expect(formatEpisodeNumber(7), '7');
     expect(formatEpisodeNumber(7.5), '7.5');
     expect(episodeBadgeLabel(null), isNull);
-    expect(episodeBadgeLabel(1), 'E01');
-    expect(episodeBadgeLabel(12), 'E12');
-    expect(episodeBadgeLabel(2.5), 'E2.5');
+    expect(episodeBadgeLabel(1), '01');
+    expect(episodeBadgeLabel(2), '02');
+    expect(episodeBadgeLabel(12), '12');
+    expect(episodeBadgeLabel(13), '13');
+    expect(episodeBadgeLabel(14), '14');
+    expect(episodeBadgeLabel(100), '100');
+    expect(episodeBadgeLabel(2.5), '2.5');
+    expect(episodeBadgeLabel(7.25), '7.25');
+    expect(episodeBadgeLabel(0), '00');
     expect(formatEpisodeDuration(0), '00:00');
     expect(formatEpisodeDuration(75000), '01:15');
     expect(formatEpisodeDuration(3661000), '1:01:01');

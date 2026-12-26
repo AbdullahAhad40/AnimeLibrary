@@ -4,6 +4,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app.dart';
+import 'core/theme/font_licenses.dart';
 
 const Size _initialWindowSize = Size(1280, 720);
 const Size _minimumWindowSize = Size(900, 600);
@@ -12,6 +13,7 @@ const String _windowTitle = 'Anime Library';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
+  registerBundledFontLicenses();
 
   _configureWindow();
   runApp(const ProviderScope(child: AnimeLibraryApp()));
